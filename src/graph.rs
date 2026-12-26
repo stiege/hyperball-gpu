@@ -88,11 +88,7 @@ impl Graph {
     /// Read what `save` wrote.
     pub fn load(path: &Path) -> Result<Self> {
         let mut file = File::open(path)?;
-        let mut signature = [0; SIGNATURE.len()];
-        file.read_exact(&mut signature)?;
-        if signature != SIGNATURE {
-            return Err(Error::new(ErrorKind::InvalidData, "not a graph saved by this version"));
-        }
+        check_signature(&mut file)?;
         let mut sizes = [0u64; 2];
         file.read_exact(bytemuck::bytes_of_mut(&mut sizes))?;
         let (n, arcs) = (sizes[0] as usize, sizes[1] as usize);
@@ -102,6 +98,16 @@ impl Graph {
             targets: read_numbers(&mut file, arcs)?,
             component_size: read_numbers(&mut file, n)?,
         })
+    }
+}
+
+fn check_signature(file: &mut File) -> Result<()> {
+    let mut signature = [0; SIGNATURE.len()];
+    file.read_exact(&mut signature)?;
+    if signature == SIGNATURE {
+        Ok(())
+    } else {
+        Err(Error::new(ErrorKind::InvalidData, "not a graph saved by this version"))
     }
 }
 
