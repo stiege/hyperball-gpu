@@ -1,0 +1,34 @@
+[package]
+name = "hyperball-gpu"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Closeness and harmonic centrality of every node of a large graph, estimated with HyperBall on the GPU"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/stiege/hyperball-gpu"
+keywords = ["graph", "centrality", "hyperball", "hyperloglog", "cuda"]
+categories = ["algorithms", "science"]
+exclude = ["results/", "docs/", "baseline/"]
+
+[features]
+default = ["cuda"]
+# Needs nvcc, from the CUDA toolkit, to build and an NVIDIA GPU to run
+cuda = ["dep:cudarc"]
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+cudarc = { version = "0.16", optional = true, features = ["cuda-12010"] }
+flate2 = "1"
+rayon = "1.10"
+
+[profile.release]
+debug = 1
+
+# The tools behind docs/BENCHMARKS.md
+[[example]]
+name = "measure"
+required-features = ["cuda"]
+
+[[example]]
+name = "accuracy"
+required-features = ["cuda"]

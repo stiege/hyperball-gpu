@@ -1,0 +1,100 @@
+# hyperball-gpu
+
+How central is every node of a large graph? This estimates the closeness and
+harmonic centrality of all of them at once, on an NVIDIA GPU, with
+[HyperBall](https://arxiv.org/abs/1308.2144) (Boldi and Vigna, 2013) and a
+correction that removes most of its error.
+
+![Average error and speed on six graphs](docs/images/comparison.png)
+
+*At the default precision, against exact answers for 500 nodes of each graph, and
+against [WebGraph](https://github.com/vigna/webgraph-rs), the reference
+implementation, on the same laptop. [Details](docs/BENCHMARKS.md).*
+
+- **Fast.** Orkut, with 3 million people and 117 million friendships, takes 3.7
+  seconds on a laptop's GPU.
+- **Accurate.** HyperBall's error is mostly one error, shared by every node.
+  In an undirected graph it can be worked out and taken away:
+  [how the correction works](docs/METHOD.md).
+- **Checked.** The GPU gives the same answers as a simple CPU version, and both
+  are tested against exact searches.
+
+## Use
+
+You need [Rust](https://rustup.rs) 1.82 or later, and for the GPU, the
+[CUDA toolkit](https://developer.nvidia.com/cuda-downloads) (for `nvcc`) and an
+NVIDIA card.
+
+```sh
+cargo install --git https://github.com/stiege/hyperball-gpu
+curl -O https://snap.stanford.edu/data/web-Google.txt.gz
+hyperball-gpu web-Google.txt.gz centrality.csv
+```
+
+```
+875713 nodes, 4322051 edges
+estimated in 0.53 s
+```
+
+The input is an edge list: two node numbers a line, gzipped or not, with
+directions ignored. The output has a line for each node:
+
+| Column | Meaning |
+|---|---|
+| `node` | Its number in the edge list |
+| `harmonic` | Harmonic centrality: the sum of 1 / distance to every node it can reach |
+| `total_distance` | The sum of the distances. Closeness centrality is 1 / this |
+| `mean_distance` | The same, divided by how many nodes it can reach |
+
+`--precision P` trades accuracy for memory and time. Counters take 2<sup>P</sup>
+bytes a node, twice over, so a 16 GB card holds about 7 million nodes at the
+default of 10, and 100 million at 6, less what the graph needs.
+
+Without an NVIDIA GPU, build with `--no-default-features` and run with `--cpu`.
+It gives the same answers, slowly: it's there to check the GPU, and for small
+graphs. [WebGraph](https://github.com/vigna/webgraph-rs) is much faster on a CPU.
+
+### From Rust
+
+```rust
+use hyperball_gpu::cuda::{Gpu, Options};
+use hyperball_gpu::{graph::Graph, measures::corrected};
+
+let graph = Graph::from_edges(4, &[(0, 1), (1, 2), (2, 3)]);
+let options = Options { precision: 10, seed: 0, max_steps: usize::MAX, skip_unchanged: true };
+let run = Gpu::new(&graph)?.run(&options)?;
+let centralities = corrected(&graph, &run.totals); // distances and inverses, for each node
+```
+
+## Limits
+
+- The graph and the counters have to fit in the GPU's memory.
+- Graphs are undirected. The correction needs the size of the set that each node
+  can reach, which is easy to find only then.
+- It has been run on one GPU, an RTX 3080 Ti Laptop.
+
+## Development
+
+```sh
+cargo test --release                        # with a GPU
+cargo test --release --no-default-features  # without
+```
+
+GitHub runs the second. It has no GPUs, so run the first before changing
+`src/cuda.rs` or `src/kernels/`.
+
+| Where | What |
+|---|---|
+| `src/kernels/hyperball.cu`, `src/cuda.rs` | HyperBall on the GPU |
+| `src/cpu.rs` | The same on the CPU, as simply as possible |
+| `src/measures.rs` | The centralities, and the correction |
+| `src/bin/` | The command |
+| `examples/`, `scripts/` | The tools behind the [benchmarks](docs/BENCHMARKS.md) |
+| `baseline/` | WebGraph's HyperBall, timed on the same graphs |
+
+A paper on the method is in preparation.
+
+## Licence
+
+[MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer. The
+HyperLogLog++ bias tables are [clarkduvall's](NOTICE.md), under MIT.

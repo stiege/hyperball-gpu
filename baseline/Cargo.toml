@@ -1,0 +1,29 @@
+[package]
+name = "baseline"
+version = "0.1.0"
+edition = "2021"
+description = "WebGraph's HyperBall, timed on the same graphs"
+publish = false
+
+[workspace]
+
+[dependencies]
+hyperball-gpu = { path = "..", default-features = false }
+webgraph = { version = "0.7", default-features = false }
+webgraph-algo = { version = "0.7", default-features = false }
+dsi-progress-logger = "0.8"
+rand = "0.10"
+rayon = "1"
+anyhow = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+[[bin]]
+name = "baseline"
+path = "src/main.rs"
+
+[[bin]]
+name = "errors"
+path = "src/bin_errors.rs"

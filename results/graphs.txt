@@ -1,0 +1,6 @@
+data/graphs/web-Google.graph nodes 875713 arcs 8644102 largest-component 855802 max-degree 6332
+data/graphs/roadNet-CA.graph nodes 1965206 arcs 5533214 largest-component 1957027 max-degree 12
+data/graphs/cit-Patents.graph nodes 3774768 arcs 33037894 largest-component 3764117 max-degree 793
+data/graphs/wiki-topcats.graph nodes 1791489 arcs 50888414 largest-component 1791489 max-degree 238342
+data/graphs/soc-LiveJournal1.graph nodes 4847571 arcs 85702474 largest-component 4843953 max-degree 20333
+data/graphs/com-orkut.graph nodes 3072441 arcs 234370166 largest-component 3072441 max-degree 33313

@@ -1,0 +1,4 @@
+data/graphs/web-Google.graph p=8 seeds=40 webgraph mean error 0.0479 +- 0.0049
+data/graphs/web-Google.graph p=10 seeds=20 webgraph mean error 0.0198 +- 0.0036
+data/graphs/wiki-topcats.graph p=8 seeds=40 webgraph mean error 0.0517 +- 0.0067
+data/graphs/cit-Patents.graph p=8 seeds=20 webgraph mean error 0.0513 +- 0.0084

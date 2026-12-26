@@ -1,0 +1,167 @@
+//! Centralities from the counts, plain and corrected.
+//!
+//! Counts of nested sets made with one hash have related errors. If A is inside B, with a and b
+//! members, Cov(a', b') = a^2 s^2, with s the relative standard error of a count. So the error of
+//! a node's count, as its ball grows, moves like Brownian motion does in time a^2. It is known at
+//! two times: after the first step, when the ball is the node's neighbours, and at the end, when
+//! it is its component. What's expected between the two is the straight line (a Brownian bridge).
+
+use crate::graph::Graph;
+
+/// What a run adds up for a node.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
+pub struct Totals {
+    /// The count after the first step.
+    pub first: f64,
+    /// The count at the end.
+    pub last: f64,
+    /// For steps t from the second, with a' the count: t (a'_t - a'_{t-1}), added up.
+    pub distances: f64,
+    /// (a'_t - a'_{t-1}) / t
+    pub inverses: f64,
+    /// The same two for a'^2.
+    pub square_distances: f64,
+    pub square_inverses: f64,
+}
+
+impl Totals {
+    pub fn add(&mut self, step: usize, before: f64, now: f64) {
+        if step == 1 {
+            self.first = now;
+        } else {
+            let (t, new, new_squares) = (step as f64, now - before, now * now - before * before);
+            self.distances += t * new;
+            self.inverses += new / t;
+            self.square_distances += t * new_squares;
+            self.square_inverses += new_squares / t;
+        }
+        self.last = now;
+    }
+
+    /// The sums as HyperBall gives them.
+    pub fn plain(&self) -> Sums {
+        let first = self.first - 1.0;
+        Sums { distances: first + self.distances, inverses: first + self.inverses }
+    }
+
+    /// Scaled so that the last count comes out as the size of the component.
+    pub fn scaled(&self, component: usize) -> Sums {
+        let (plain, others) = (self.plain(), self.last - 1.0);
+        let scale = if others > 0.0 { (component as f64 - 1.0) / others } else { 1.0 };
+        Sums { distances: plain.distances * scale, inverses: plain.inverses * scale }
+    }
+
+    /// With the first step's share known exactly.
+    pub fn from_first(&self, degree: usize) -> Sums {
+        Sums { distances: degree as f64 + self.distances, inverses: degree as f64 + self.inverses }
+    }
+
+    /// With the errors at both ends taken out, and what they imply between.
+    pub fn corrected(&self, degree: usize, component: usize) -> Sums {
+        let known = 1.0 + degree as f64;
+        if component as f64 <= known {
+            return Sums { distances: degree as f64, inverses: degree as f64 };
+        }
+        let drift = (self.last - component as f64) - (self.first - known);
+        let span = self.last * self.last - self.first * self.first;
+        let slope = if span > 0.0 { drift / span } else { 0.0 };
+        Sums {
+            distances: degree as f64 + self.distances - slope * self.square_distances,
+            inverses: degree as f64 + self.inverses - slope * self.square_inverses,
+        }
+    }
+}
+
+/// The corrected sums of every node, from a run's totals.
+pub fn corrected(graph: &Graph, totals: &[Totals]) -> Vec<Sums> {
+    let of =
+        |(node, totals): (usize, &Totals)| totals.corrected(graph.degree(node), graph.component_size[node] as usize);
+    totals.iter().enumerate().map(of).collect()
+}
+
+/// Of a node's distances to the others it reaches, and of 1 / distance: harmonic centrality.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sums {
+    pub distances: f64,
+    pub inverses: f64,
+}
+
+impl Sums {
+    pub fn exact(shells: &[u32]) -> Self {
+        let mut sums = Sums::default();
+        for (t, &nodes) in shells.iter().enumerate().skip(1) {
+            sums.distances += t as f64 * nodes as f64;
+            sums.inverses += nodes as f64 / t as f64;
+        }
+        sums
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Totals from a node's counts, starting with itself.
+    fn totals(counts: &[f64]) -> Totals {
+        let mut totals = Totals { first: 1.0, last: 1.0, ..Totals::default() };
+        for t in 1..counts.len() {
+            totals.add(t, counts[t - 1], counts[t]);
+        }
+        totals
+    }
+
+    fn close(found: Sums, expected: Sums) {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9 * b.abs().max(1.0);
+        assert!(near(found.distances, expected.distances), "{found:?} for {expected:?}");
+        assert!(near(found.inverses, expected.inverses), "{found:?} for {expected:?}");
+    }
+
+    #[test]
+    fn exact_sums_by_hand() {
+        // 2 nodes at one step, 3 at two and 1 at three
+        let sums = Sums::exact(&[1, 2, 3, 1]);
+        assert_eq!(sums.distances, 2.0 + 6.0 + 3.0);
+        assert_eq!(sums.inverses, 2.0 + 1.5 + 1.0 / 3.0);
+    }
+
+    #[test]
+    fn exact_counts_give_exact_sums_whatever_the_estimate() {
+        let (counts, exact) = (totals(&[1.0, 3.0, 6.0, 7.0]), Sums::exact(&[1, 2, 3, 1]));
+        close(counts.plain(), exact);
+        close(counts.scaled(7), exact);
+        close(counts.from_first(2), exact);
+        close(counts.corrected(2, 7), exact);
+    }
+
+    #[test]
+    fn the_correction_undoes_an_error_that_follows_the_line() {
+        // An error that's 0.5 at first, and grows with the square of the count from there
+        let exact: [f64; 4] = [1.0, 11.0, 500.0, 1001.0];
+        let mut counts = exact;
+        // Solve count = exact + 0.5 + slope (count^2 - first^2) for each count
+        let (slope, first) = (2e-5, 11.5f64);
+        for (count, exact) in counts.iter_mut().zip(exact).skip(1) {
+            for _ in 0..100 {
+                *count = exact + 0.5 + slope * (*count * *count - first * first);
+            }
+        }
+        let expected = Sums::exact(&[1, 10, 489, 501]);
+        close(totals(&counts).corrected(10, 1001), expected);
+        assert!((totals(&counts).plain().distances / expected.distances - 1.0).abs() > 0.01);
+    }
+
+    #[test]
+    fn a_node_on_its_own_has_nothing() {
+        let alone = totals(&[1.0]);
+        for sums in [alone.plain(), alone.scaled(1), alone.from_first(0), alone.corrected(0, 1)] {
+            assert_eq!(sums, Sums::default());
+        }
+    }
+
+    #[test]
+    fn a_node_next_to_everything_is_known_exactly() {
+        // The counts are wrong, but don't matter
+        assert_eq!(totals(&[1.0, 4.7]).corrected(4, 5), Sums { distances: 4.0, inverses: 4.0 });
+    }
+}

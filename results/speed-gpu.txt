@@ -1,0 +1,36 @@
+data/graphs/web-Google.graph p=6 seed=0 skip=true upload=0.161 seconds=0.0820 steps=19 joined-per-step=0.562 others=0.3
+data/graphs/web-Google.graph p=6 seed=0 skip=false upload=0.151 seconds=0.1046 steps=19 joined-per-step=1.000 others=0.4
+data/graphs/web-Google.graph p=8 seed=0 skip=true upload=0.182 seconds=0.0864 steps=20 joined-per-step=0.537 others=0.3
+data/graphs/web-Google.graph p=8 seed=0 skip=false upload=0.144 seconds=0.1494 steps=20 joined-per-step=1.000 others=0.6
+data/graphs/web-Google.graph p=10 seed=0 skip=true upload=0.168 seconds=0.3126 steps=21 joined-per-step=0.602 others=0.2
+data/graphs/web-Google.graph p=10 seed=0 skip=false upload=0.163 seconds=0.5135 steps=21 joined-per-step=1.000 others=0.3
+data/graphs/cit-Patents.graph p=6 seed=0 skip=true upload=0.192 seconds=0.2987 steps=20 joined-per-step=0.577 others=0.4
+data/graphs/cit-Patents.graph p=6 seed=0 skip=false upload=0.155 seconds=0.3875 steps=20 joined-per-step=1.000 others=0.3
+data/graphs/cit-Patents.graph p=8 seed=0 skip=true upload=0.162 seconds=0.3909 steps=21 joined-per-step=0.569 others=0.8
+data/graphs/cit-Patents.graph p=8 seed=0 skip=false upload=0.153 seconds=0.5994 steps=21 joined-per-step=1.000 others=0.5
+data/graphs/cit-Patents.graph p=10 seed=0 skip=true upload=0.173 seconds=1.2080 steps=22 joined-per-step=0.574 others=0.5
+data/graphs/cit-Patents.graph p=10 seed=0 skip=false upload=0.171 seconds=2.0609 steps=22 joined-per-step=1.000 others=0.3
+data/graphs/wiki-topcats.graph p=6 seed=0 skip=true upload=0.160 seconds=0.0861 steps=9 joined-per-step=0.601 others=0.7
+data/graphs/wiki-topcats.graph p=6 seed=0 skip=false upload=0.170 seconds=0.1246 steps=9 joined-per-step=1.000 others=0.3
+data/graphs/wiki-topcats.graph p=8 seed=0 skip=true upload=0.165 seconds=0.1394 steps=9 joined-per-step=0.635 others=0.3
+data/graphs/wiki-topcats.graph p=8 seed=0 skip=false upload=0.165 seconds=0.2226 steps=9 joined-per-step=1.000 others=0.5
+data/graphs/wiki-topcats.graph p=10 seed=0 skip=true upload=0.168 seconds=0.6320 steps=10 joined-per-step=0.604 others=0.2
+data/graphs/wiki-topcats.graph p=10 seed=0 skip=false upload=0.167 seconds=1.0653 steps=10 joined-per-step=1.000 others=0.3
+data/graphs/soc-LiveJournal1.graph p=6 seed=0 skip=true upload=0.182 seconds=0.3446 steps=15 joined-per-step=0.579 others=0.3
+data/graphs/soc-LiveJournal1.graph p=6 seed=0 skip=false upload=0.177 seconds=0.4903 steps=15 joined-per-step=1.000 others=0.5
+data/graphs/soc-LiveJournal1.graph p=8 seed=0 skip=true upload=0.279 seconds=0.5794 steps=17 joined-per-step=0.628
+data/graphs/soc-LiveJournal1.graph p=8 seed=0 skip=false upload=0.141 seconds=0.9266 steps=17 joined-per-step=1.000
+data/graphs/soc-LiveJournal1.graph p=10 seed=0 skip=true upload=0.145 seconds=2.1812 steps=17 joined-per-step=0.651
+data/graphs/soc-LiveJournal1.graph p=10 seed=0 skip=false upload=0.142 seconds=3.4762 steps=17 joined-per-step=1.000
+data/graphs/com-orkut.graph p=6 seed=0 skip=true upload=0.232 seconds=0.3949 steps=9 joined-per-step=0.775
+data/graphs/com-orkut.graph p=6 seed=0 skip=false upload=0.226 seconds=0.5358 steps=9 joined-per-step=1.000
+data/graphs/com-orkut.graph p=8 seed=0 skip=true upload=0.219 seconds=0.8464 steps=9 joined-per-step=0.816
+data/graphs/com-orkut.graph p=8 seed=0 skip=false upload=0.238 seconds=1.0956 steps=9 joined-per-step=1.000
+data/graphs/com-orkut.graph p=10 seed=0 skip=true upload=0.234 seconds=3.6743 steps=10 joined-per-step=0.791
+data/graphs/com-orkut.graph p=10 seed=0 skip=false upload=0.220 seconds=5.0422 steps=10 joined-per-step=1.000
+data/graphs/roadNet-CA.graph p=6 seed=0 skip=true upload=0.146 seconds=2.7203 steps=854 joined-per-step=0.412
+data/graphs/roadNet-CA.graph p=6 seed=0 skip=false upload=0.105 seconds=3.3583 steps=854 joined-per-step=1.000
+data/graphs/roadNet-CA.graph p=8 seed=0 skip=true upload=0.106 seconds=5.1537 steps=854 joined-per-step=0.626
+data/graphs/roadNet-CA.graph p=8 seed=0 skip=false upload=0.098 seconds=6.3700 steps=854 joined-per-step=1.000
+data/graphs/roadNet-CA.graph p=10 seed=0 skip=true upload=0.118 seconds=11.8844 steps=861 joined-per-step=0.728
+data/graphs/roadNet-CA.graph p=10 seed=0 skip=false upload=0.116 seconds=17.9428 steps=861 joined-per-step=1.000
