@@ -96,14 +96,19 @@ impl Graph {
         let mut sizes = [0u64; 2];
         file.read_exact(bytemuck::bytes_of_mut(&mut sizes))?;
         let (n, arcs) = (sizes[0] as usize, sizes[1] as usize);
-        let mut graph =
-            Graph { ids: vec![0; n], offsets: vec![0; n + 1], targets: vec![0; arcs], component_size: vec![0; n] };
-        file.read_exact(bytemuck::cast_slice_mut(&mut graph.ids))?;
-        file.read_exact(bytemuck::cast_slice_mut(&mut graph.offsets))?;
-        file.read_exact(bytemuck::cast_slice_mut(&mut graph.targets))?;
-        file.read_exact(bytemuck::cast_slice_mut(&mut graph.component_size))?;
-        Ok(graph)
+        Ok(Graph {
+            ids: read_numbers(&mut file, n)?,
+            offsets: read_numbers(&mut file, n + 1)?,
+            targets: read_numbers(&mut file, arcs)?,
+            component_size: read_numbers(&mut file, n)?,
+        })
     }
+}
+
+fn read_numbers<T: bytemuck::Pod>(file: &mut File, count: usize) -> Result<Vec<T>> {
+    let mut numbers = vec![T::zeroed(); count];
+    file.read_exact(bytemuck::cast_slice_mut(&mut numbers))?;
+    Ok(numbers)
 }
 
 /// The file's text, unzipped if it's gzipped.
