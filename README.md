@@ -23,10 +23,10 @@ implementation, on the same laptop. [Details](docs/BENCHMARKS.md).*
 
 You need [Rust](https://rustup.rs) 1.82 or later, and for the GPU, the
 [CUDA toolkit](https://developer.nvidia.com/cuda-downloads) (for `nvcc`) and an
-NVIDIA card.
+NVIDIA card from the RTX 20 series or later.
 
 ```sh
-cargo install --git https://github.com/stiege/hyperball-gpu
+cargo install hyperball-gpu
 curl -O https://snap.stanford.edu/data/web-Google.txt.gz
 hyperball-gpu web-Google.txt.gz centrality.csv
 ```

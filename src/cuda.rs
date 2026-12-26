@@ -48,10 +48,16 @@ struct EstimatorArg {
 }
 unsafe impl DeviceRepr for EstimatorArg {}
 
+/// How to run.
 #[derive(Clone, Copy)]
 pub struct Options {
+    /// From 4 to 12. A counter takes 2^precision bytes, and is about 104 / sqrt(2^precision) %
+    /// off before correction.
     pub precision: u8,
+    /// Another seed gives other estimates.
     pub seed: u64,
+    /// Stop after this many steps. A run stops by itself when it finds nothing new. The corrected
+    /// measures are only right for a run that wasn't stopped.
     pub max_steps: usize,
     /// Leave out nodes and neighbours that can't have changed.
     pub skip_unchanged: bool,
@@ -64,11 +70,15 @@ pub struct Step {
     pub joined: u32,
     /// Nodes whose counter changed.
     pub changed: u32,
+    /// How long it took.
     pub seconds: f64,
 }
 
+/// What a run found.
 pub struct Outcome {
+    /// For each node.
     pub totals: Vec<Totals>,
+    /// What each step did. The last found nothing new, unless the run was stopped.
     pub steps: Vec<Step>,
     /// For the counters and the steps, with the graph already on the GPU.
     pub seconds: f64,
@@ -259,7 +269,8 @@ impl Tallies {
 }
 
 impl Gpu {
-    pub fn new(graph: &Graph) -> Driver<Self> {
+    /// Copy a graph to the first GPU. Fails if there isn't one or the graph doesn't fit.
+    pub fn new(graph: &Graph) -> Result<Self, DriverError> {
         let context = CudaContext::new(0)?;
         let stream = context.default_stream();
         Ok(Gpu {
@@ -273,7 +284,12 @@ impl Gpu {
         })
     }
 
-    pub fn run(&self, options: &Options) -> Driver<Outcome> {
+    /// Run HyperBall. Fails if the counters don't fit in the GPU's memory.
+    ///
+    /// # Panics
+    /// If the precision isn't from 4 to 12.
+    pub fn run(&self, options: &Options) -> Result<Outcome, DriverError> {
+        assert!((4..=12).contains(&options.precision), "precision {} isn't from 4 to 12", options.precision);
         let tables = Tables::upload(&self.stream, options.precision)?;
         let started = Instant::now();
         let mut state = self.start(options)?;

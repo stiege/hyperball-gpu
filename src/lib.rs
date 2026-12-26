@@ -17,11 +17,13 @@
 //!
 //! With the `cuda` feature, `cuda::Gpu` gives the same totals, much faster.
 
+#![warn(missing_docs)]
+
 mod bias;
 pub mod cpu;
 #[cfg(feature = "cuda")]
 pub mod cuda;
 pub mod exact;
 pub mod graph;
-pub mod hll;
+mod hll;
 pub mod measures;

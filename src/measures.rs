@@ -22,10 +22,12 @@ pub struct Totals {
     pub inverses: f64,
     /// The same two for a'^2.
     pub square_distances: f64,
+    /// (a'^2_t - a'^2_{t-1}) / t
     pub square_inverses: f64,
 }
 
 impl Totals {
+    /// Add what a step found: the counts before it and after it.
     pub fn add(&mut self, step: usize, before: f64, now: f64) {
         if step == 1 {
             self.first = now;
@@ -83,11 +85,14 @@ pub fn corrected(graph: &Graph, totals: &[Totals]) -> Vec<Sums> {
 /// Of a node's distances to the others it reaches, and of 1 / distance: harmonic centrality.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sums {
+    /// The total distance. Closeness centrality is 1 / this.
     pub distances: f64,
+    /// Harmonic centrality.
     pub inverses: f64,
 }
 
 impl Sums {
+    /// From how many nodes are at each distance, starting with the node itself.
     pub fn exact(shells: &[u32]) -> Self {
         let mut sums = Sums::default();
         for (t, &nodes) in shells.iter().enumerate().skip(1) {

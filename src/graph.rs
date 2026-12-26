@@ -3,9 +3,13 @@
 use flate2::read::GzDecoder;
 use rayon::prelude::*;
 use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, Read, Result, Write};
+use std::io::{BufRead, BufReader, BufWriter, Error, ErrorKind, Read, Result, Write};
 use std::path::Path;
 
+/// Starts a saved graph. The number is the format's version.
+const SIGNATURE: [u8; 8] = *b"hbgraph1";
+
+/// An undirected graph.
 #[derive(Debug, PartialEq)]
 pub struct Graph {
     /// What each node was called where the graph came from.
@@ -19,14 +23,17 @@ pub struct Graph {
 }
 
 impl Graph {
+    /// How many nodes there are.
     pub fn n_nodes(&self) -> usize {
         self.offsets.len() - 1
     }
 
+    /// The nodes next to one, ascending.
     pub fn neighbors(&self, node: usize) -> &[u32] {
         &self.targets[self.offsets[node] as usize..self.offsets[node + 1] as usize]
     }
 
+    /// How many nodes are next to one.
     pub fn degree(&self, node: usize) -> usize {
         self.neighbors(node).len()
     }
@@ -67,8 +74,10 @@ impl Graph {
         Ok(Graph { ids, ..graph })
     }
 
+    /// Save it in a format that `load` reads much faster than an edge list.
     pub fn save(&self, path: &Path) -> Result<()> {
         let mut file = BufWriter::new(File::create(path)?);
+        file.write_all(&SIGNATURE)?;
         file.write_all(bytemuck::bytes_of(&[self.n_nodes() as u64, self.targets.len() as u64]))?;
         file.write_all(bytemuck::cast_slice(&self.ids))?;
         file.write_all(bytemuck::cast_slice(&self.offsets))?;
@@ -76,8 +85,14 @@ impl Graph {
         file.write_all(bytemuck::cast_slice(&self.component_size))
     }
 
+    /// Read what `save` wrote.
     pub fn load(path: &Path) -> Result<Self> {
         let mut file = File::open(path)?;
+        let mut signature = [0; SIGNATURE.len()];
+        file.read_exact(&mut signature)?;
+        if signature != SIGNATURE {
+            return Err(Error::new(ErrorKind::InvalidData, "not a graph saved by this version"));
+        }
         let mut sizes = [0u64; 2];
         file.read_exact(bytemuck::bytes_of_mut(&mut sizes))?;
         let (n, arcs) = (sizes[0] as usize, sizes[1] as usize);
@@ -198,6 +213,12 @@ mod tests {
         let file = Temporary::new("saved.graph", b"");
         graph.save(&file.0).unwrap();
         assert_eq!(Graph::load(&file.0).unwrap(), graph);
+    }
+
+    #[test]
+    fn other_files_are_refused() {
+        let file = Temporary::new("other.graph", EDGE_LIST.as_bytes());
+        assert_eq!(Graph::load(&file.0).unwrap_err().kind(), ErrorKind::InvalidData);
     }
 
     #[test]
