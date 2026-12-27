@@ -66,6 +66,19 @@ let run = Gpu::new(&graph)?.run(&options)?;
 let centralities = corrected(&graph, &run.totals); // distances and inverses, for each node
 ```
 
+Or take a step at a time, to see the counts after each or to choose when to stop:
+
+```rust
+let gpu = Gpu::new(&graph)?;
+let mut run = gpu.start(&options)?;
+while let Some(step) = run.step()? {
+    let totals = run.totals()?; // totals[node].last: how many nodes are within this many steps
+}
+```
+
+`totals` copies 48 bytes a node from the GPU, so leave it out of steps where you
+don't need it. The correction is only right once `step` has found nothing new.
+
 ## Limits
 
 - The graph and the counters have to fit in the GPU's memory.

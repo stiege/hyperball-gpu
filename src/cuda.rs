@@ -151,6 +151,39 @@ struct Hubs {
     ends: CudaSlice<u64>,
 }
 
+/// A run in progress, from [`Gpu::start`].
+pub struct Run<'a> {
+    gpu: &'a Gpu,
+    options: Options,
+    tables: Tables,
+    state: State,
+    steps: usize,
+    finished: bool,
+}
+
+impl Run<'_> {
+    /// Take a step. None if the last one found nothing new, or was the last allowed.
+    pub fn step(&mut self) -> Result<Option<Step>, DriverError> {
+        if self.finished || self.steps >= self.options.max_steps {
+            return Ok(None);
+        }
+        // In the first step everything is new
+        let filter = self.options.skip_unchanged && self.steps > 0;
+        let step = self.gpu.step(&mut self.state, &self.tables, filter, self.steps as u32 + 1)?;
+        self.steps += 1;
+        self.finished = step.changed == 0;
+        Ok(Some(step))
+    }
+
+    /// Every node's totals over the steps so far, copied from the GPU. `last` is how many nodes
+    /// are within that many steps, as counted.
+    ///
+    /// Until the run has finished, the corrected and scaled measures aren't right.
+    pub fn totals(&self) -> Result<Vec<Totals>, DriverError> {
+        self.gpu.read_all(&self.state.counters.totals)
+    }
+}
+
 /// A graph on the GPU.
 pub struct Gpu {
     stream: Arc<CudaStream>,
@@ -289,21 +322,29 @@ impl Gpu {
     /// # Panics
     /// If the precision isn't from 4 to 12.
     pub fn run(&self, options: &Options) -> Result<Outcome, DriverError> {
-        assert!((4..=12).contains(&options.precision), "precision {} isn't from 4 to 12", options.precision);
-        let tables = Tables::upload(&self.stream, options.precision)?;
         let started = Instant::now();
-        let mut state = self.start(options)?;
-        let mut steps = Vec::<Step>::new();
-        while steps.len() < options.max_steps && steps.last().is_none_or(|step| step.changed > 0) {
-            // In the first step everything is new
-            let filter = options.skip_unchanged && !steps.is_empty();
-            steps.push(self.step(&mut state, &tables, filter, steps.len() as u32 + 1)?);
+        let mut run = self.start(options)?;
+        let mut steps = Vec::new();
+        while let Some(step) = run.step()? {
+            steps.push(step);
         }
         let seconds = started.elapsed().as_secs_f64();
-        Ok(Outcome { totals: self.read_all(&state.counters.totals)?, steps, seconds })
+        Ok(Outcome { totals: run.totals()?, steps, seconds })
     }
 
-    fn start(&self, options: &Options) -> Driver<State> {
+    /// Start a run to take a step at a time, to see the counts after each or to choose when to
+    /// stop. Fails if the counters don't fit in the GPU's memory.
+    ///
+    /// # Panics
+    /// If the precision isn't from 4 to 12.
+    pub fn start(&self, options: &Options) -> Result<Run<'_>, DriverError> {
+        assert!((4..=12).contains(&options.precision), "precision {} isn't from 4 to 12", options.precision);
+        let tables = Tables::upload(&self.stream, options.precision)?;
+        let state = self.start_counters(options)?;
+        Ok(Run { gpu: self, options: *options, tables, state, steps: 0, finished: false })
+    }
+
+    fn start_counters(&self, options: &Options) -> Driver<State> {
         let (stream, words) = (&self.stream, hll::words(options.precision));
         // Safety: `start` fills them, below.
         let counters = unsafe { Counters::allocate(stream, self.nodes as usize, words, self.hubs.chunks as usize) }?;

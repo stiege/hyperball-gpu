@@ -76,6 +76,34 @@ fn the_gpu_gives_the_same_as_the_cpu() {
     }
 }
 
+#[cfg(feature = "cuda")]
+#[test]
+fn the_gpu_gives_the_same_as_the_cpu_after_every_step() {
+    use hyperball_gpu::cuda::{Gpu, Options};
+    for (name, graph) in [("random", random(5000, 9000)), ("path", path(300)), ("hubs", hubs())] {
+        let gpu = Gpu::new(&graph).unwrap();
+        for (max_steps, skip_unchanged) in [(0, true), (3, true), (10_000, false), (10_000, true)] {
+            let options = Options { precision: 8, seed: 3, max_steps, skip_unchanged };
+            let mut run = gpu.start(&options).unwrap();
+            let mut steps = 0;
+            cpu::run_watched(&graph, 8, 3, max_steps, |expected| {
+                steps += 1;
+                let at = format!("{name} limit={max_steps} skipping={skip_unchanged} step {steps}");
+                assert!(run.step().unwrap().is_some(), "{at}");
+                for (node, (a, b)) in run.totals().unwrap().iter().zip(expected).enumerate() {
+                    let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs().max(1.0);
+                    assert!(
+                        close(a.last, b.last) && close(a.distances, b.distances),
+                        "{at} node {node}: {a:?} for {b:?}"
+                    );
+                }
+            });
+            assert!(run.step().unwrap().is_none(), "{name} limit={max_steps}: it should be over after {steps}");
+            assert!(run.step().unwrap().is_none(), "{name} limit={max_steps}: and stay over");
+        }
+    }
+}
+
 /// On a real graph, if it's there: cargo test --release -- --ignored
 #[cfg(feature = "cuda")]
 #[test]
