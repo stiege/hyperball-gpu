@@ -62,5 +62,17 @@ large, so its centralities gain the most. The average error in harmonic
 centrality falls by 5 to 11 times on web, citation and social graphs, and by 2 to
 2.5 on a road network ([numbers](BENCHMARKS.md)).
 
+## Counting from history
+
+[Cohen (2015)](https://arxiv.org/abs/1306.3284) found another way to improve
+estimates like these: add up what's new each time a counter changes, given what it
+already held, instead of estimating from its latest state. Used alone in HyperBall
+it helps little, because the shared error is still there. But its error is a random
+walk too, so it can be pinned in the same way, and the two together are 7 to 18%
+more accurate than the correction alone. It needs more work for every counter that
+changes, so it isn't in the GPU version. [The comparison](BENCHMARKS.md#against-counting-from-history).
+
+## What it's for
+
 It doesn't change how nodes rank, because an error they all share never did. It
 matters when you need the values: to compare graphs, or one graph over time.

@@ -35,10 +35,10 @@ def main():
     tables = [table(["Graph", "Precision", "HyperBall", "Scaled", "Corrected"], accuracy()),
               table(["Graph", "Precision", "WebGraph (CPU)", "GPU, all", "GPU, skip", "Times faster"], speed())]
     page = PAGE.read_text()
-    for name, rows in zip(("ACCURACY", "SPEED"), tables):
-        page = page.replace(f"@@{name}@@", rows)
-    kept = iter(tables)
-    page = re.sub(r"(?:^\|.*\n?)+", lambda _: next(kept) + "\n", page, flags=re.M)
+    for rows in tables:
+        # Each table is known by its heading
+        heading = re.escape(rows.split("\n")[0])
+        page = re.sub(rf"^{heading}\n(?:\|.*\n)+", lambda _: rows + "\n", page, flags=re.M)
     PAGE.write_text(page)
 
 

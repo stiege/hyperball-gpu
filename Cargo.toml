@@ -33,3 +33,7 @@ required-features = ["cuda"]
 [[example]]
 name = "accuracy"
 required-features = ["cuda"]
+
+[[example]]
+name = "history"
+test = true

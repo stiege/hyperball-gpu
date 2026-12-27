@@ -31,6 +31,26 @@ for roadNet-CA. *Scaled* multiplies every count by what makes the last one right
 | roadNet-CA | 8 | 3.91 | 2.69 | **1.62** |
 | roadNet-CA | 10 | 1.78 | 1.12 | **0.70** |
 
+## Against counting from history
+
+The average relative error in harmonic centrality, in %, for 100 nodes at
+precision 8 (256 bytes a counter), over 8 to 60 hashes.
+[Cohen's method](METHOD.md#counting-from-history) is *history*, here in batches of
+a step. On the right are her full all-distances sketches, with k = 64, which also
+keep a sample of nodes and their distances.
+
+| Graph | HyperBall | History | Corrected | History, corrected | Full sketch, history | Full sketch, corrected | Full sketch, bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| web-Google | 5.13 | 4.47 | 0.71 | **0.61** | 5.84 | 1.06 | 3351 |
+| cit-Patents | 3.74 | 3.48 | 0.49 | **0.40** | 7.91 | 0.64 | 3836 |
+| wiki-topcats | 5.24 | 4.77 | 0.60 | **0.56** | 5.94 | 0.84 | 3589 |
+| LiveJournal | 3.25 | 3.41 | 0.56 | **0.48** | 5.44 | 0.69 | 3902 |
+| Orkut | 3.79 | 3.79 | 0.61 | **0.54** | 6.71 | 0.83 | 3763 |
+| roadNet-CA | 3.42 | 3.42 | 1.47 | **1.23** | 3.83 | 2.07 | 3627 |
+
+`scripts/history.sh` makes these, and `scripts/history_error.py` tests the theory
+by simulation.
+
 ## Speed
 
 Seconds to estimate the harmonic centrality and total distance of every node.

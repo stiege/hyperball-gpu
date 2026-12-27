@@ -25,5 +25,6 @@ pub mod cpu;
 pub mod cuda;
 pub mod exact;
 pub mod graph;
-mod hll;
+#[doc(hidden)]
+pub mod hll;
 pub mod measures;
