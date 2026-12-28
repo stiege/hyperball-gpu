@@ -4,7 +4,8 @@
 //! For each seed and each estimator (as HyperBall gives it, scaled to the right total, with the
 //! first step exact, and with both ends corrected), prints the relative error of harmonic centrality and of the sum of
 //! distances (closeness is its inverse): the mean size, the bias, and the Spearman correlation
-//! of harmonic centrality with the exact one. Nodes are drawn from the largest component.
+//! of harmonic centrality with the exact one. Nodes are drawn from the largest component, or in a
+//! directed graph, from those that the core reaches.
 use hyperball_gpu::cuda::{Gpu, Options};
 use hyperball_gpu::exact::all_shells;
 use hyperball_gpu::graph::Graph;
@@ -47,14 +48,34 @@ fn errors(found: &[f64], exact: &[f64]) -> (f64, f64) {
     (relative.iter().map(|e| e.abs()).sum::<f64>() / n, relative.iter().sum::<f64>() / n)
 }
 
+/// The nodes to draw from.
+fn population(graph: &Graph) -> Vec<u32> {
+    let nodes = 0..graph.n_nodes() as u32;
+    match &graph.core {
+        Some(core) => nodes.filter(|&v| core.reached[v as usize]).collect(),
+        None => {
+            let largest = *graph.component_size.iter().max().expect("a graph with nodes");
+            nodes.filter(|&v| graph.component_size[v as usize] == largest).collect()
+        }
+    }
+}
+
+/// How many nodes reach each of these, as well as it's known without searching.
+fn known_totals(graph: &Graph, nodes: &[u32], gpu: &Gpu, options: &Options) -> Vec<usize> {
+    let Some(core) = &graph.core else {
+        return nodes.iter().map(|&v| graph.component_size[v as usize] as usize).collect();
+    };
+    let stray: Vec<bool> = core.reaches.iter().map(|reaches| !reaches).collect();
+    let strays = gpu.run_counting(options, Some(&stray)).expect("the counters fit on the GPU").totals;
+    nodes.iter().map(|&v| core.size as usize + strays[v as usize].last.round() as usize).collect()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let named: HashMap<&str, &str> = args[2..].iter().filter_map(|a| a.split_once('=')).collect();
     let get = |name: &str, default: usize| named.get(name).map_or(default, |v| v.parse().expect("a number"));
     let graph = Graph::load(Path::new(&args[0])).expect("a graph from convert");
-    let largest = *graph.component_size.iter().max().expect("a graph with nodes");
-    let inside: Vec<u32> =
-        (0..graph.n_nodes() as u32).filter(|&v| graph.component_size[v as usize] == largest).collect();
+    let inside = population(&graph);
     // Evenly spread through a shuffled order, the same every time
     let step = 1_000_003 % inside.len().max(1);
     let nodes: Vec<u32> = (0..get("nodes", 1000).min(inside.len())).map(|i| inside[i * step % inside.len()]).collect();
@@ -69,10 +90,12 @@ fn main() {
     for (precision, seed) in precisions.iter().flat_map(|&p| (1..=get("seeds", 10) as u64).map(move |s| (p, s))) {
         let options = Options { precision, seed, max_steps: usize::MAX, skip_unchanged: true };
         let totals = gpu.run(&options).expect("the counters fit on the GPU").totals;
+        let known = known_totals(&graph, &nodes, &gpu, &options);
         for (name, estimate) in ESTIMATES {
             let found: Vec<Sums> = nodes
                 .iter()
-                .map(|&v| estimate(&totals[v as usize], graph.degree(v as usize), largest as usize))
+                .zip(&known)
+                .map(|(&v, &total)| estimate(&totals[v as usize], graph.degree(v as usize), total))
                 .collect();
             let found_harmonic: Vec<f64> = found.iter().map(|s| s.inverses).collect();
             let found_distances: Vec<f64> = found.iter().map(|s| s.distances).collect();
