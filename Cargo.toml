@@ -37,3 +37,7 @@ required-features = ["cuda"]
 [[example]]
 name = "history"
 test = true
+
+[[example]]
+name = "estimators"
+test = true

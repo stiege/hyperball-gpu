@@ -20,8 +20,8 @@ use the same hash. If it happens to make one count too high, the next will be to
 high as well.
 
 For one node, the error is a **random walk** as its ball grows, and the walk's
-clock is the square of the ball's size. That can be proved for a slightly
-idealised counter, and real ones follow it closely.
+clock is the square of the ball's size. That can be [proved](#why-a-random-walk), and
+real counts follow it closely.
 
 ![The error as a random walk, before and after correction](images/walks.png)
 
@@ -71,6 +71,30 @@ it helps little, because the shared error is still there. But its error is a ran
 walk too, so it can be pinned in the same way, and the two together are 7 to 18%
 more accurate than the correction alone. It needs more work for every counter that
 changes, so it isn't in the GPU version. [The comparison](BENCHMARKS.md#against-counting-from-history).
+
+## Why a random walk?
+
+Take a set *A* inside a set *B*. *B*'s counter is *A*'s, joined with that of the items
+only *B* has. So it's *A*'s counter seen through noise, and says nothing about *A*'s
+error that *A*'s own counter doesn't. For the best possible estimates, it follows that
+the errors of the two counts have the whole variance of *A*'s in common:
+
+> Cov(error of *A*, error of *B*) = Var(error of *A*)
+
+which is how a random walk behaves. This holds for any counter that can be joined so
+that counts add, not just HyperLogLog. The statistics is textbook; we haven't seen it
+used for sketches. [`proofs/ErrorLaw.lean`](../proofs/ErrorLaw.lean) is a proof that a
+computer has checked, for registers with finitely many values, HyperLogLog's
+included. It covers the law itself, but not the step from it to estimates made from
+many registers, which is approximate.
+
+HyperLogLog's usual estimate isn't the best possible, but its standard error is
+1.039/√m with *m* registers, against 1.037/√m for the best.
+
+For sets not much larger than the number of registers, the clock isn't quite the
+square. The exact one is known, and
+[makes no difference](BENCHMARKS.md#other-estimates-and-the-exact-clock) to
+centralities, which come almost entirely from larger balls.
 
 ## What it's for
 

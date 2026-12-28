@@ -51,6 +51,23 @@ keep a sample of nodes and their distances.
 `scripts/history.sh` makes these, and `scripts/history_error.py` tests the theory
 by simulation.
 
+## Other estimates and the exact clock
+
+Would the correction gain from better counts, or from
+[the exact clock](METHOD.md#why-a-random-walk)? These are changes to its error, in % of
+that error, averaged over the six graphs and precisions 6, 8 and 10. Every version had
+the same counters, for 200 nodes and 20 to 100 hashes.
+
+| Change | Harmonic centrality | Total distance |
+| --- | ---: | ---: |
+| The exact clock | 0.0 | 0.0 |
+| [Ertl's estimate](https://arxiv.org/abs/1702.01284) | +0.4 | +0.1 |
+| Maximum likelihood, the best estimate there is | −1.5 | −2.0 |
+
+So it stays as it is: maximum likelihood takes an iterative solution for every count.
+`scripts/estimators.sh` makes the results and `scripts/estimators.py` the tables.
+`scripts/clock.py` tests the clock by simulation.
+
 ## Speed
 
 Seconds to estimate the harmonic centrality and total distance of every node.

@@ -104,6 +104,7 @@ GitHub runs the second. It has no GPUs, so run the first before changing
 | `src/bin/` | The command |
 | `examples/`, `scripts/` | The tools behind the [benchmarks](docs/BENCHMARKS.md) |
 | `baseline/` | WebGraph's HyperBall, timed on the same graphs |
+| `proofs/` | A proof in Lean of [why the correction works](docs/METHOD.md#why-a-random-walk). Check it with `lake env lean` in a project with Mathlib 4.37.1 |
 
 A paper on the method is in preparation.
 
