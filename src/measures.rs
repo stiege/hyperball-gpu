@@ -6,7 +6,7 @@
 //! two times: after the first step, when the ball is the node's neighbours, and at the end, when
 //! it is its component. What's expected between the two is the straight line (a Brownian bridge).
 
-use crate::graph::Graph;
+use crate::graph::{Core, Graph};
 
 /// What a run adds up for a node.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -27,6 +27,12 @@ pub struct Totals {
 }
 
 impl Totals {
+    /// Before the first step, when a node has at most counted itself.
+    pub(crate) fn start(counted: bool) -> Self {
+        let own = if counted { 1.0 } else { 0.0 };
+        Totals { first: own, last: own, ..Totals::default() }
+    }
+
     /// Add what a step found: the counts before it and after it.
     pub fn add(&mut self, step: usize, before: f64, now: f64) {
         if step == 1 {
@@ -75,11 +81,63 @@ impl Totals {
     }
 }
 
-/// The corrected sums of every node, from a run's totals.
+/// The corrected sums of every node of an undirected graph, from a run's totals.
+///
+/// # Panics
+/// If the graph is directed. Use [`centralities`], which works for both.
 pub fn corrected(graph: &Graph, totals: &[Totals]) -> Vec<Sums> {
+    assert!(graph.core.is_none(), "the correction for a directed graph needs a second run");
     let of =
         |(node, totals): (usize, &Totals)| totals.corrected(graph.degree(node), graph.component_size[node] as usize);
     totals.iter().enumerate().map(of).collect()
+}
+
+/// The corrected sums of every node of a directed graph, from the totals of a run and of another
+/// that counted only strays: the nodes that don't reach the core.
+///
+/// What reaches a node that the core reaches is everything that reaches the core, whose number is
+/// known, and some strays. There are few of those, so counting them adds little error. For the
+/// other nodes only the first step is known.
+fn corrected_directed(graph: &Graph, core: &Core, totals: &[Totals], strays: &[f64]) -> Vec<Sums> {
+    let of = |(node, totals): (usize, &Totals)| {
+        if core.reached[node] {
+            totals.corrected(graph.degree(node), core.size as usize + strays[node].round() as usize)
+        } else {
+            totals.from_first(graph.degree(node))
+        }
+    };
+    totals.iter().enumerate().map(of).collect()
+}
+
+/// The corrected sums of every node of any graph, averaged over a run for each seed.
+///
+/// Averaging runs is as accurate as one run with that many times the registers, in the memory of
+/// one. `run` is given a seed and which nodes to count, or None for all, and returns the totals.
+pub fn centralities<E>(
+    graph: &Graph,
+    seeds: &[u64],
+    mut run: impl FnMut(u64, Option<&[bool]>) -> Result<Vec<Totals>, E>,
+) -> Result<Vec<Sums>, E> {
+    let strays: Vec<f64> = match (&graph.core, seeds.first()) {
+        (Some(core), Some(&seed)) => {
+            let stray: Vec<bool> = core.reaches.iter().map(|reaches| !reaches).collect();
+            run(seed, Some(&stray))?.iter().map(|totals| totals.last).collect()
+        }
+        _ => vec![],
+    };
+    let mut mean = vec![Sums::default(); graph.n_nodes()];
+    for &seed in seeds {
+        let totals = run(seed, None)?;
+        let sums = match &graph.core {
+            Some(core) => corrected_directed(graph, core, &totals, &strays),
+            None => corrected(graph, &totals),
+        };
+        for (mean, sums) in mean.iter_mut().zip(sums) {
+            mean.distances += sums.distances / seeds.len() as f64;
+            mean.inverses += sums.inverses / seeds.len() as f64;
+        }
+    }
+    Ok(mean)
 }
 
 /// Of a node's distances to the others it reaches, and of 1 / distance: harmonic centrality.

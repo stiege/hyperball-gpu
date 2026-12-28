@@ -52,13 +52,19 @@ __device__ u64 hash_of(u32 node, u64 seed) {
     return x;
 }
 
-// Every node starts having counted itself.
-extern "C" __global__ void start(u64* counters, u64* next, Totals* totals, u32 nodes, u32 precision, u64 seed) {
+// Every node starts having counted itself, unless `counted` is given and leaves it out.
+extern "C" __global__ void start(u64* counters, u64* next, Totals* totals, u32 nodes, u32 precision, u64 seed,
+                                 const u8* counted) {
     u32 node = blockIdx.x * blockDim.x + threadIdx.x;
     if (node >= nodes) return;
     u32 words = (1u << precision) / 8;
     u64 base = (u64)node * words;
     for (u32 i = 0; i < words; i++) counters[base + i] = next[base + i] = 0;
+    if (counted && !counted[node]) {
+        Totals nothing = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        totals[node] = nothing;
+        return;
+    }
     u64 hash = hash_of(node, seed);
     u32 place = hash & ((1u << precision) - 1);
     u64 rest = (hash >> precision) | (1ULL << (63 - precision));

@@ -76,6 +76,72 @@ fn the_gpu_gives_the_same_as_the_cpu() {
     }
 }
 
+/// A web of sorts: a core, nodes that only lead in, and more that are only led to.
+fn web() -> Graph {
+    let mut random = Random(11);
+    let mut links: Vec<(u32, u32)> = (0..5000).map(|_| (random.below(1000), random.below(1000))).collect();
+    links.extend((1000..1500).map(|from| (from, random.below(1000))));
+    links.extend((0..4000).map(|_| (random.below(1500), 1500 + random.below(1500))));
+    links.extend((3000..3300).map(|from| (from, 1500 + random.below(1500)))); // strays
+    links.extend((3301..3340).map(|i| (i - 1, i))); // a path on its own
+    links.extend((0..3000).map(|from| (from, 5))); // a hub
+    Graph::from_links(3400, &links)
+}
+
+/// For each node, the sums over those that reach it.
+fn exact_inward(graph: &Graph) -> Vec<Sums> {
+    let nodes: Vec<u32> = (0..graph.n_nodes() as u32).collect();
+    all_shells(graph, &nodes).iter().map(|shells| Sums::exact(shells)).collect()
+}
+
+fn mean_error(graph: &Graph, found: &[Sums], exact: &[Sums]) -> f64 {
+    let reached: Vec<usize> = (0..graph.n_nodes()).filter(|&i| graph.core.as_ref().unwrap().reached[i]).collect();
+    let off = |&i: &usize| (found[i].inverses / exact[i].inverses - 1.0).abs();
+    reached.iter().map(off).sum::<f64>() / reached.len() as f64
+}
+
+#[test]
+fn directed_corrections_are_close_and_averages_closer() {
+    use hyperball_gpu::measures::centralities;
+    let graph = web();
+    let exact = exact_inward(&graph);
+    let error = |precision: u8, seeds: std::ops::Range<u64>| {
+        let run = |seed, counted: Option<&[bool]>| Ok::<_, ()>(cpu::run_counting(&graph, precision, seed, counted));
+        mean_error(&graph, &centralities(&graph, &seeds.collect::<Vec<_>>(), run).unwrap(), &exact)
+    };
+    let plain: f64 = (1..9)
+        .map(|seed| {
+            let sums: Vec<Sums> = cpu::run(&graph, 6, seed, usize::MAX).0.iter().map(|t| t.plain()).collect();
+            mean_error(&graph, &sums, &exact) / 8.0
+        })
+        .sum();
+    let corrected: f64 = (1..9).map(|seed| error(6, seed..seed + 1) / 8.0).sum();
+    let averaged: f64 = (0..8).map(|group| error(6, 1 + 8 * group..9 + 8 * group) / 8.0).sum();
+    assert!(corrected < plain / 2.0, "{corrected} for {plain}");
+    assert!(averaged < corrected / 1.8, "{averaged} for {corrected}");
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+fn the_gpu_gives_the_same_as_the_cpu_on_directed_graphs() {
+    use hyperball_gpu::cuda::{Gpu, Options};
+    let graph = web();
+    let gpu = Gpu::new(&graph).unwrap();
+    let strays: Vec<bool> = graph.core.as_ref().unwrap().reaches.iter().map(|reaches| !reaches).collect();
+    for (precision, skip_unchanged) in [(4, true), (6, false), (8, true), (10, true)] {
+        let options = Options { precision, seed: 3, max_steps: usize::MAX, skip_unchanged };
+        for counted in [None, Some(&strays[..])] {
+            let expected = cpu::run_counting(&graph, precision, 3, counted);
+            let found = gpu.run_counting(&options, counted).unwrap().totals;
+            for (node, (a, b)) in found.iter().zip(&expected).enumerate() {
+                let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs().max(1.0);
+                let same = close(a.first, b.first) && close(a.last, b.last) && close(a.inverses, b.inverses);
+                assert!(same, "p={precision} some={} node {node}: {a:?} for {b:?}", counted.is_some());
+            }
+        }
+    }
+}
+
 #[cfg(feature = "cuda")]
 #[test]
 fn the_gpu_gives_the_same_as_the_cpu_after_every_step() {

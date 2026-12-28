@@ -5,6 +5,14 @@ use crate::hll::{self, Estimator};
 use crate::measures::Totals;
 use rayon::prelude::*;
 
+/// What to count, and with which counters.
+struct Start<'a> {
+    precision: u8,
+    seed: u64,
+    /// Whether each node counts, if not all do.
+    counted: Option<&'a [bool]>,
+}
+
 /// Every node's totals, and how many steps it took.
 pub fn run(graph: &Graph, precision: u8, seed: u64, max_steps: usize) -> (Vec<Totals>, usize) {
     run_watched(graph, precision, seed, max_steps, |_| {})
@@ -16,14 +24,26 @@ pub fn run_watched(
     precision: u8,
     seed: u64,
     max_steps: usize,
-    mut watch: impl FnMut(&[Totals]),
+    watch: impl FnMut(&[Totals]),
 ) -> (Vec<Totals>, usize) {
+    run_from(graph, Start { precision, seed, counted: None }, max_steps, watch)
+}
+
+/// Every node's totals, counting only some of the nodes, or all if None.
+pub fn run_counting(graph: &Graph, precision: u8, seed: u64, counted: Option<&[bool]>) -> Vec<Totals> {
+    run_from(graph, Start { precision, seed, counted }, usize::MAX, |_| {}).0
+}
+
+fn run_from(graph: &Graph, start: Start, max_steps: usize, mut watch: impl FnMut(&[Totals])) -> (Vec<Totals>, usize) {
+    let Start { precision, seed, counted } = start;
+    let counts = |node: usize| counted.is_none_or(|counted| counted[node]);
     let (n, size) = (graph.n_nodes(), hll::words(precision));
     let estimator = Estimator::new(precision);
     let mut counters = vec![0u64; n * size];
-    counters.par_chunks_exact_mut(size).enumerate().for_each(|(v, c)| hll::start(c, v as u32, precision, seed));
+    let counting = counters.par_chunks_exact_mut(size).enumerate().filter(|(node, _)| counts(*node));
+    counting.for_each(|(node, counter)| hll::start(counter, node as u32, precision, seed));
     let mut next = counters.clone();
-    let mut totals = vec![Totals { first: 1.0, last: 1.0, ..Totals::default() }; n];
+    let mut totals: Vec<Totals> = (0..n).map(|node| Totals::start(counts(node))).collect();
     for step in 1..=max_steps {
         let changed = next
             .par_chunks_exact_mut(size)

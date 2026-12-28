@@ -193,6 +193,8 @@ pub struct Gpu {
     offsets: CudaSlice<u64>,
     targets: CudaSlice<u32>,
     hubs: Hubs,
+    /// If so, a node's neighbours aren't the ones that it can change.
+    directed: bool,
 }
 
 fn blocks(count: u32, threads: u32) -> LaunchConfig {
@@ -313,6 +315,7 @@ impl Gpu {
             offsets: upload(&stream, &graph.offsets)?,
             targets: upload(&stream, &graph.targets)?,
             hubs: Hubs::find(&stream, graph)?,
+            directed: graph.core.is_some(),
             stream,
         })
     }
@@ -322,8 +325,16 @@ impl Gpu {
     /// # Panics
     /// If the precision isn't from 4 to 12.
     pub fn run(&self, options: &Options) -> Result<Outcome, DriverError> {
+        self.run_counting(options, None)
+    }
+
+    /// Run it counting only some of the nodes, or all if None.
+    ///
+    /// # Panics
+    /// If the precision isn't from 4 to 12, or `counted` isn't as long as the graph has nodes.
+    pub fn run_counting(&self, options: &Options, counted: Option<&[bool]>) -> Result<Outcome, DriverError> {
         let started = Instant::now();
-        let mut run = self.start(options)?;
+        let mut run = self.start_counting(options, counted)?;
         let mut steps = Vec::new();
         while let Some(step) = run.step()? {
             steps.push(step);
@@ -338,24 +349,33 @@ impl Gpu {
     /// # Panics
     /// If the precision isn't from 4 to 12.
     pub fn start(&self, options: &Options) -> Result<Run<'_>, DriverError> {
+        self.start_counting(options, None)
+    }
+
+    fn start_counting(&self, options: &Options, counted: Option<&[bool]>) -> Driver<Run<'_>> {
         assert!((4..=12).contains(&options.precision), "precision {} isn't from 4 to 12", options.precision);
+        assert!(counted.is_none_or(|counted| counted.len() == self.nodes as usize), "one for each node");
         let tables = Tables::upload(&self.stream, options.precision)?;
-        let state = self.start_counters(options)?;
+        let state = self.start_counters(options, counted)?;
         Ok(Run { gpu: self, options: *options, tables, state, steps: 0, finished: false })
     }
 
-    fn start_counters(&self, options: &Options) -> Driver<State> {
+    fn start_counters(&self, options: &Options, counted: Option<&[bool]>) -> Driver<State> {
         let (stream, words) = (&self.stream, hll::words(options.precision));
         // Safety: `start` fills them, below.
         let counters = unsafe { Counters::allocate(stream, self.nodes as usize, words, self.hubs.chunks as usize) }?;
         let (marks, tallies) = (Marks::allocate(stream, self.nodes as usize)?, Tallies::allocate(stream)?);
         let mut state = State { counters, marks, tallies };
         let precision = options.precision as u32;
+        let counted = counted.map(|counted| upload(stream, bytemuck::cast_slice::<bool, u8>(counted))).transpose()?;
+        // The kernel takes no address to mean every node
+        let counted_at = counted.as_ref().map_or(0, |counted| address(counted, stream));
         let mut launch = stream.launch_builder(&self.kernels.start);
         launch.arg(&mut state.counters.now).arg(&mut state.counters.next).arg(&mut state.counters.totals);
-        launch.arg(&self.nodes).arg(&precision).arg(&options.seed);
+        launch.arg(&self.nodes).arg(&precision).arg(&options.seed).arg(&counted_at);
         // Safety, here and below: the arguments match the kernel's in hyperball.cu.
         unsafe { launch.launch(blocks(self.nodes.div_ceil(THREADS), THREADS)) }?;
+        stream.synchronize()?; // before `counted` goes
         Ok(state)
     }
 
@@ -381,7 +401,7 @@ impl Gpu {
     /// List the nodes that may change next, and return how many there are. None if that's not worth
     /// doing: look at them all.
     fn list(&self, state: &mut State) -> Driver<Option<u32>> {
-        if self.read(&state.tallies.changed_arcs)? as f64 > WORTH_LISTING * self.arcs as f64 {
+        if self.directed || self.read(&state.tallies.changed_arcs)? as f64 > WORTH_LISTING * self.arcs as f64 {
             return Ok(None);
         }
         self.mark(state)?;

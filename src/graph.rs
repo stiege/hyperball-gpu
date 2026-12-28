@@ -1,4 +1,4 @@
-//! Undirected graphs as adjacency arrays.
+//! Graphs as adjacency arrays, undirected or not.
 
 use flate2::read::GzDecoder;
 use rayon::prelude::*;
@@ -6,20 +6,39 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Error, ErrorKind, Read, Result, Write};
 use std::path::Path;
 
-/// Starts a saved graph. The number is the format's version.
-const SIGNATURE: [u8; 8] = *b"hbgraph1";
+/// Starts a saved graph that's undirected.
+const UNDIRECTED: [u8; 8] = *b"hbgraph1";
+/// And one that's directed.
+const DIRECTED: [u8; 8] = *b"hbgraph2";
 
-/// An undirected graph.
+/// A graph. If it's directed, a node's neighbours are those that link to it, and its centralities
+/// are about how near the others are to it, which is what makes a web page important.
 #[derive(Debug, PartialEq)]
 pub struct Graph {
     /// What each node was called where the graph came from.
     pub ids: Vec<u32>,
     /// Where each node's neighbours start in `targets`, and the end of the last.
     pub offsets: Vec<u64>,
-    /// Neighbours, ascending. Every edge is here twice.
+    /// Neighbours, ascending. An undirected graph has every edge here twice.
     pub targets: Vec<u32>,
-    /// Nodes in each node's component.
+    /// Nodes in each node's component. Empty if the graph is directed.
     pub component_size: Vec<u32>,
+    /// What's known instead if the graph is directed.
+    pub core: Option<Core>,
+}
+
+/// A well-connected node of a directed graph, and what can reach it and be reached from it.
+///
+/// Whatever it reaches is also reached by everything that reaches it. So for all those nodes, most
+/// of what reaches them is known, which is what the correction needs.
+#[derive(Debug, PartialEq)]
+pub struct Core {
+    /// How many nodes reach it, with itself.
+    pub size: u32,
+    /// Whether each node reaches it.
+    pub reaches: Vec<bool>,
+    /// Whether it reaches each node.
+    pub reached: Vec<bool>,
 }
 
 impl Graph {
@@ -40,75 +59,172 @@ impl Graph {
 
     /// From pairs of nodes below `n`, either way round, repeated or not. Loops are dropped.
     pub fn from_edges(n: usize, edges: &[(u32, u32)]) -> Self {
-        let mut arcs: Vec<(u32, u32)> =
-            edges.par_iter().filter(|(a, b)| a != b).flat_map_iter(|&(a, b)| [(a, b), (b, a)]).collect();
-        arcs.par_sort_unstable();
-        arcs.dedup();
-        let mut offsets = vec![0u64; n + 1];
-        for &(from, _) in &arcs {
-            offsets[from as usize + 1] += 1;
-        }
-        for i in 0..n {
-            offsets[i + 1] += offsets[i];
-        }
-        let targets: Vec<u32> = arcs.into_par_iter().map(|(_, to)| to).collect();
+        let arcs = edges.par_iter().filter(|(a, b)| a != b).flat_map_iter(|&(a, b)| [(a, b), (b, a)]).collect();
+        let (offsets, targets) = adjacency(n, arcs);
         let component_size = component_sizes(&offsets, &targets);
-        Graph { ids: (0..n as u32).collect(), offsets, targets, component_size }
+        Graph { ids: (0..n as u32).collect(), offsets, targets, component_size, core: None }
+    }
+
+    /// A directed graph, from links between nodes below `n`: from the first to the second. Repeated
+    /// ones and loops are dropped.
+    pub fn from_links(n: usize, links: &[(u32, u32)]) -> Self {
+        let (offsets, targets) = adjacency(n, links.par_iter().filter(|(a, b)| a != b).copied().collect());
+        Self::from_outward((0..n as u32).collect(), offsets, targets)
+    }
+
+    /// A directed graph, from where each node links to: for node i, `targets` from `offsets[i]` to
+    /// `offsets[i + 1]`, without repeats or loops. It takes less memory than `from_links`.
+    pub fn from_outward(ids: Vec<u32>, offsets: Vec<u64>, targets: Vec<u32>) -> Self {
+        let (inward_offsets, inward) = transpose(&offsets, &targets);
+        let core = Core::find((&offsets, &targets), (&inward_offsets, &inward));
+        Graph { ids, offsets: inward_offsets, targets: inward, component_size: vec![], core: Some(core) }
     }
 
     /// Read an edge list: a pair of numbers a line, in text that may be gzipped, as from SNAP.
     /// Other lines are left out. Nodes are renumbered in the order of their ids.
     pub fn from_edge_list(path: &Path) -> Result<Self> {
-        let mut edges = Vec::new();
-        for line in open(path)?.split(b'\n') {
-            if let Some(edge) = parse(&line?) {
-                edges.push(edge);
-            }
-        }
-        let mut ids: Vec<u32> = edges.par_iter().flat_map_iter(|&(a, b)| [a, b]).collect();
-        ids.par_sort_unstable();
-        ids.dedup();
-        let number = |id| ids.binary_search(&id).expect("every id is in the list") as u32;
-        edges.par_iter_mut().for_each(|(a, b)| (*a, *b) = (number(*a), number(*b)));
+        let (ids, edges) = read_pairs(path)?;
         let graph = Self::from_edges(ids.len(), &edges);
+        Ok(Graph { ids, ..graph })
+    }
+
+    /// The same, taking each pair as a link from the first node to the second.
+    pub fn from_link_list(path: &Path) -> Result<Self> {
+        let (ids, links) = read_pairs(path)?;
+        let graph = Self::from_links(ids.len(), &links);
         Ok(Graph { ids, ..graph })
     }
 
     /// Save it in a format that `load` reads much faster than an edge list.
     pub fn save(&self, path: &Path) -> Result<()> {
         let mut file = BufWriter::new(File::create(path)?);
-        file.write_all(&SIGNATURE)?;
+        file.write_all(if self.core.is_some() { &DIRECTED } else { &UNDIRECTED })?;
         file.write_all(bytemuck::bytes_of(&[self.n_nodes() as u64, self.targets.len() as u64]))?;
         file.write_all(bytemuck::cast_slice(&self.ids))?;
         file.write_all(bytemuck::cast_slice(&self.offsets))?;
         file.write_all(bytemuck::cast_slice(&self.targets))?;
-        file.write_all(bytemuck::cast_slice(&self.component_size))
+        let Some(core) = &self.core else {
+            return file.write_all(bytemuck::cast_slice(&self.component_size));
+        };
+        for known in [&core.reaches, &core.reached] {
+            file.write_all(&known.iter().map(|&yes| yes as u8).collect::<Vec<u8>>())?;
+        }
+        Ok(())
     }
 
     /// Read what `save` wrote.
     pub fn load(path: &Path) -> Result<Self> {
         let mut file = File::open(path)?;
-        check_signature(&mut file)?;
+        let directed = is_directed(&mut file)?;
         let mut sizes = [0u64; 2];
         file.read_exact(bytemuck::bytes_of_mut(&mut sizes))?;
         let (n, arcs) = (sizes[0] as usize, sizes[1] as usize);
-        Ok(Graph {
-            ids: read_numbers(&mut file, n)?,
-            offsets: read_numbers(&mut file, n + 1)?,
-            targets: read_numbers(&mut file, arcs)?,
-            component_size: read_numbers(&mut file, n)?,
-        })
+        let ids = read_numbers(&mut file, n)?;
+        let offsets = read_numbers(&mut file, n + 1)?;
+        let targets = read_numbers(&mut file, arcs)?;
+        if !directed {
+            return Ok(Graph { ids, offsets, targets, component_size: read_numbers(&mut file, n)?, core: None });
+        }
+        let mut known =
+            || -> Result<Vec<bool>> { Ok(read_numbers::<u8>(&mut file, n)?.iter().map(|&b| b != 0).collect()) };
+        let core = Core::new(known()?, known()?);
+        Ok(Graph { ids, offsets, targets, component_size: vec![], core: Some(core) })
     }
 }
 
-fn check_signature(file: &mut File) -> Result<()> {
-    let mut signature = [0; SIGNATURE.len()];
-    file.read_exact(&mut signature)?;
-    if signature == SIGNATURE {
-        Ok(())
-    } else {
-        Err(Error::new(ErrorKind::InvalidData, "not a graph saved by this version"))
+impl Core {
+    fn new(reaches: Vec<bool>, reached: Vec<bool>) -> Self {
+        Core { size: reaches.iter().filter(|&&yes| yes).count() as u32, reaches, reached }
     }
+
+    /// Take the node with the most ways through it, and search from it both ways. In a web graph
+    /// that's all but sure to be in the largest strongly connected part.
+    fn find(outward: Adjacency, inward: Adjacency) -> Self {
+        let degree = |offsets: &[u64], node: usize| offsets[node + 1] - offsets[node];
+        let ways = |node: &usize| degree(outward.0, *node) as u128 * degree(inward.0, *node) as u128;
+        match (0..outward.0.len() - 1).max_by_key(ways) {
+            Some(node) => Core::new(reachable(inward, node), reachable(outward, node)),
+            None => Core::new(vec![], vec![]),
+        }
+    }
+}
+
+/// Where each node's neighbours start, and the neighbours.
+type Adjacency<'a> = (&'a [u64], &'a [u32]);
+
+/// Sort arcs into adjacency arrays, without repeats.
+fn adjacency(n: usize, mut arcs: Vec<(u32, u32)>) -> (Vec<u64>, Vec<u32>) {
+    arcs.par_sort_unstable();
+    arcs.dedup();
+    let mut offsets = vec![0u64; n + 1];
+    arcs.iter().for_each(|&(from, _)| offsets[from as usize + 1] += 1);
+    add_up(&mut offsets);
+    (offsets, arcs.into_par_iter().map(|(_, to)| to).collect())
+}
+
+/// Turn counts, each a place along, into where each starts.
+fn add_up(offsets: &mut [u64]) {
+    for i in 1..offsets.len() {
+        offsets[i] += offsets[i - 1];
+    }
+}
+
+/// The same arcs the other way round. Neighbours come out ascending.
+fn transpose(offsets: &[u64], targets: &[u32]) -> (Vec<u64>, Vec<u32>) {
+    let mut starts = vec![0u64; offsets.len()];
+    targets.iter().for_each(|&to| starts[to as usize + 1] += 1);
+    add_up(&mut starts);
+    let (mut next, mut sources) = (starts.clone(), vec![0u32; targets.len()]);
+    for from in 0..offsets.len() - 1 {
+        for &to in &targets[offsets[from] as usize..offsets[from + 1] as usize] {
+            sources[next[to as usize] as usize] = from as u32;
+            next[to as usize] += 1;
+        }
+    }
+    (starts, sources)
+}
+
+/// Whether each node can be reached from one.
+fn reachable((offsets, targets): Adjacency, from: usize) -> Vec<bool> {
+    let mut seen = vec![false; offsets.len() - 1];
+    seen[from] = true;
+    let mut queue = vec![from as u32];
+    while let Some(node) = queue.pop() {
+        for &next in &targets[offsets[node as usize] as usize..offsets[node as usize + 1] as usize] {
+            if !std::mem::replace(&mut seen[next as usize], true) {
+                queue.push(next);
+            }
+        }
+    }
+    seen
+}
+
+fn is_directed(file: &mut File) -> Result<bool> {
+    let mut signature = [0; UNDIRECTED.len()];
+    file.read_exact(&mut signature)?;
+    match signature {
+        UNDIRECTED => Ok(false),
+        DIRECTED => Ok(true),
+        _ => Err(Error::new(ErrorKind::InvalidData, "not a graph saved by this version")),
+    }
+}
+
+type Pairs = Vec<(u32, u32)>;
+
+/// The pairs in a text file, renumbered in the order of their ids, and those ids.
+fn read_pairs(path: &Path) -> Result<(Vec<u32>, Pairs)> {
+    let mut pairs = Vec::new();
+    for line in open(path)?.split(b'\n') {
+        if let Some(pair) = parse(&line?) {
+            pairs.push(pair);
+        }
+    }
+    let mut ids: Vec<u32> = pairs.par_iter().flat_map_iter(|&(a, b)| [a, b]).collect();
+    ids.par_sort_unstable();
+    ids.dedup();
+    let number = |id| ids.binary_search(&id).expect("every id is in the list") as u32;
+    pairs.par_iter_mut().for_each(|(a, b)| (*a, *b) = (number(*a), number(*b)));
+    Ok((ids, pairs))
 }
 
 fn read_numbers<T: bytemuck::Pod>(file: &mut File, count: usize) -> Result<Vec<T>> {
@@ -224,6 +340,45 @@ mod tests {
         let file = Temporary::new("saved.graph", b"");
         graph.save(&file.0).unwrap();
         assert_eq!(Graph::load(&file.0).unwrap(), graph);
+    }
+
+    /// 0 -> 1 -> 2 -> 0 is the core; 3 leads in, 4 is led to, 5 leads to 4 alone, and 6 -> 7 is apart.
+    fn links() -> Graph {
+        Graph::from_links(8, &[(0, 1), (1, 2), (2, 0), (3, 0), (2, 4), (5, 4), (6, 7), (0, 1), (4, 4)])
+    }
+
+    #[test]
+    fn links_go_one_way() {
+        let graph = links();
+        assert_eq!(graph.neighbors(0), [2, 3]);
+        assert_eq!(graph.neighbors(1), [0]);
+        assert_eq!(graph.neighbors(4), [2, 5]);
+        assert_eq!(graph.degree(3), 0);
+    }
+
+    #[test]
+    fn a_core_knows_what_reaches_it_and_what_it_reaches() {
+        let core = links().core.unwrap();
+        let which = |known: &[bool]| (0..8).filter(|&i| known[i]).collect::<Vec<_>>();
+        assert_eq!(which(&core.reaches), [0, 1, 2, 3]);
+        assert_eq!(which(&core.reached), [0, 1, 2, 4]);
+        assert_eq!(core.size, 4);
+    }
+
+    #[test]
+    fn saving_a_directed_graph_changes_nothing() {
+        let (graph, file) = (links(), Temporary::new("directed.graph", b""));
+        graph.save(&file.0).unwrap();
+        assert_eq!(Graph::load(&file.0).unwrap(), graph);
+    }
+
+    #[test]
+    fn a_link_list_keeps_its_ids_and_directions() {
+        let file = Temporary::new("links.txt", EDGE_LIST.as_bytes());
+        let graph = Graph::from_link_list(&file.0).unwrap();
+        assert_eq!(graph.ids, [7, 10, 30, 99, 100]);
+        assert_eq!((graph.neighbors(0), graph.neighbors(3)), (&[2][..], &[][..]));
+        // 30 -> 7, and nothing -> 99
     }
 
     #[test]
