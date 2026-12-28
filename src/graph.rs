@@ -97,38 +97,43 @@ impl Graph {
 
     /// Save it in a format that `load` reads much faster than an edge list.
     pub fn save(&self, path: &Path) -> Result<()> {
-        let mut file = BufWriter::new(File::create(path)?);
-        file.write_all(if self.core.is_some() { &DIRECTED } else { &UNDIRECTED })?;
-        file.write_all(bytemuck::bytes_of(&[self.n_nodes() as u64, self.targets.len() as u64]))?;
-        file.write_all(bytemuck::cast_slice(&self.ids))?;
-        file.write_all(bytemuck::cast_slice(&self.offsets))?;
-        file.write_all(bytemuck::cast_slice(&self.targets))?;
-        let Some(core) = &self.core else {
-            return file.write_all(bytemuck::cast_slice(&self.component_size));
+        let (signature, core) = match &self.core {
+            Some(core) => (DIRECTED, [&core.reaches[..], &core.reached[..]]),
+            None => (UNDIRECTED, [&[][..], &[][..]]),
         };
-        for known in [&core.reaches, &core.reached] {
-            file.write_all(&known.iter().map(|&yes| yes as u8).collect::<Vec<u8>>())?;
-        }
-        Ok(())
+        let sizes = [self.n_nodes() as u64, self.targets.len() as u64];
+        let parts = [
+            &signature,
+            bytemuck::bytes_of(&sizes),
+            bytemuck::cast_slice(&self.ids),
+            bytemuck::cast_slice(&self.offsets),
+            bytemuck::cast_slice(&self.targets),
+            bytemuck::cast_slice(&self.component_size), // only in an undirected graph
+            bytemuck::cast_slice(core[0]),              // and these only in a directed one
+            bytemuck::cast_slice(core[1]),
+        ];
+        let mut file = BufWriter::new(File::create(path)?);
+        parts.iter().try_for_each(|part| file.write_all(part))?;
+        file.flush()
     }
 
     /// Read what `save` wrote.
     pub fn load(path: &Path) -> Result<Self> {
         let mut file = File::open(path)?;
-        let directed = is_directed(&mut file)?;
-        let mut sizes = [0u64; 2];
-        file.read_exact(bytemuck::bytes_of_mut(&mut sizes))?;
-        let (n, arcs) = (sizes[0] as usize, sizes[1] as usize);
-        let ids = read_numbers(&mut file, n)?;
-        let offsets = read_numbers(&mut file, n + 1)?;
-        let targets = read_numbers(&mut file, arcs)?;
-        if !directed {
-            return Ok(Graph { ids, offsets, targets, component_size: read_numbers(&mut file, n)?, core: None });
+        let (directed, n, arcs) = read_header(&mut file)?;
+        let mut graph = Graph {
+            ids: read_numbers(&mut file, n)?,
+            offsets: read_numbers(&mut file, n + 1)?,
+            targets: read_numbers(&mut file, arcs)?,
+            component_size: vec![],
+            core: None,
+        };
+        if directed {
+            graph.core = Some(Core::new(read_flags(&mut file, n)?, read_flags(&mut file, n)?));
+        } else {
+            graph.component_size = read_numbers(&mut file, n)?;
         }
-        let mut known =
-            || -> Result<Vec<bool>> { Ok(read_numbers::<u8>(&mut file, n)?.iter().map(|&b| b != 0).collect()) };
-        let core = Core::new(known()?, known()?);
-        Ok(Graph { ids, offsets, targets, component_size: vec![], core: Some(core) })
+        Ok(graph)
     }
 }
 
@@ -199,14 +204,19 @@ fn reachable((offsets, targets): Adjacency, from: usize) -> Vec<bool> {
     seen
 }
 
-fn is_directed(file: &mut File) -> Result<bool> {
+/// Whether a saved graph is directed, and how many nodes and arcs it has.
+fn read_header(file: &mut File) -> Result<(bool, usize, usize)> {
     let mut signature = [0; UNDIRECTED.len()];
     file.read_exact(&mut signature)?;
-    match signature {
-        UNDIRECTED => Ok(false),
-        DIRECTED => Ok(true),
-        _ => Err(Error::new(ErrorKind::InvalidData, "not a graph saved by this version")),
+    if ![UNDIRECTED, DIRECTED].contains(&signature) {
+        return Err(Error::new(ErrorKind::InvalidData, "not a graph saved by this version"));
     }
+    let sizes: Vec<u64> = read_numbers(file, 2)?;
+    Ok((signature == DIRECTED, sizes[0] as usize, sizes[1] as usize))
+}
+
+fn read_flags(file: &mut File, count: usize) -> Result<Vec<bool>> {
+    Ok(read_numbers::<u8>(file, count)?.into_iter().map(|flag| flag != 0).collect())
 }
 
 type Pairs = Vec<(u32, u32)>;

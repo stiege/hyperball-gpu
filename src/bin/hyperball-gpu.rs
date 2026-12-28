@@ -30,28 +30,43 @@ OUT.csv gets a line for each node:
 struct Arguments {
     graph: String,
     out: String,
+    options: Options,
+}
+
+struct Options {
     precision: u8,
     runs: u64,
     directed: bool,
     cpu: bool,
 }
 
+impl Options {
+    /// Take in an option, with the word after it if it needs one.
+    fn set(&mut self, name: &str, mut value: impl FnMut() -> Option<String>) -> Result<(), String> {
+        match name {
+            "--cpu" => self.cpu = true,
+            "--directed" => self.directed = true,
+            "--precision" => self.precision = precision_from(value())?,
+            "--runs" => self.runs = runs_from(value())?,
+            _ => return Err(format!("unknown option {name}\n\n{USAGE}")),
+        }
+        Ok(())
+    }
+}
+
 impl Arguments {
     fn parse(mut words: impl Iterator<Item = String>) -> Result<Self, String> {
-        let (mut files, mut precision, mut runs) = (Vec::new(), 10, 1);
-        let (mut directed, mut cpu) = (false, false);
+        let mut options = Options { precision: 10, runs: 1, directed: false, cpu: false };
+        let mut files = Vec::new();
         while let Some(word) = words.next() {
-            match word.as_str() {
-                "--cpu" => cpu = true,
-                "--directed" => directed = true,
-                "--precision" => precision = precision_from(words.next())?,
-                "--runs" => runs = runs_from(words.next())?,
-                _ if word.starts_with('-') => return Err(format!("unknown option {word}\n\n{USAGE}")),
-                _ => files.push(word),
+            if word.starts_with('-') {
+                options.set(&word, || words.next())?;
+            } else {
+                files.push(word);
             }
         }
         let [graph, out] = <[String; 2]>::try_from(files).map_err(|_| USAGE.to_string())?;
-        Ok(Arguments { graph, out, precision, runs, directed, cpu })
+        Ok(Arguments { graph, out, options })
     }
 }
 
@@ -111,32 +126,28 @@ fn load(path: &str, directed: bool) -> Result<Graph, String> {
 
 fn write(path: &str, graph: &Graph, sums: &[Sums]) -> std::io::Result<()> {
     let mut out = BufWriter::new(File::create(path)?);
-    if graph.core.is_some() {
-        writeln!(out, "node,harmonic,total_distance")?;
-        for (id, sums) in graph.ids.iter().zip(sums) {
-            writeln!(out, "{id},{:.6},{:.1}", sums.inverses, sums.distances)?;
-        }
-        return out.flush();
-    }
-    writeln!(out, "node,harmonic,total_distance,mean_distance")?;
-    for ((id, sums), size) in graph.ids.iter().zip(sums).zip(&graph.component_size) {
-        let mean = sums.distances / (size - 1).max(1) as f64;
-        writeln!(out, "{id},{:.6},{:.1},{mean:.6}", sums.inverses, sums.distances)?;
+    let title = if graph.core.is_some() { "" } else { ",mean_distance" };
+    writeln!(out, "node,harmonic,total_distance{title}")?;
+    for (node, (id, sums)) in graph.ids.iter().zip(sums).enumerate() {
+        let mean = |size: &u32| format!(",{:.6}", sums.distances / (size - 1).max(1) as f64);
+        let mean = graph.component_size.get(node).map_or(String::new(), mean);
+        writeln!(out, "{id},{:.6},{:.1}{mean}", sums.inverses, sums.distances)?;
     }
     out.flush()
 }
 
 fn run() -> Result<(), String> {
     let arguments = Arguments::parse(std::env::args().skip(1))?;
-    let graph = load(&arguments.graph, arguments.directed)?;
-    match arguments.directed {
+    let options = &arguments.options;
+    let graph = load(&arguments.graph, options.directed)?;
+    match options.directed {
         true => eprintln!("{} nodes, {} links", graph.n_nodes(), graph.targets.len()),
         false => eprintln!("{} nodes, {} edges", graph.n_nodes(), graph.targets.len() / 2),
     }
-    let seeds: Vec<u64> = (0..arguments.runs).collect();
+    let seeds: Vec<u64> = (0..options.runs).collect();
     let started = Instant::now();
-    let estimate = if arguments.cpu { on_cpu } else { on_gpu };
-    let sums = estimate(&graph, arguments.precision, &seeds)?;
+    let estimate = if options.cpu { on_cpu } else { on_gpu };
+    let sums = estimate(&graph, options.precision, &seeds)?;
     eprintln!("estimated in {:.2} s", started.elapsed().as_secs_f64());
     write(&arguments.out, &graph, &sums).map_err(|e| format!("can't write {}: {e}", arguments.out))
 }
@@ -160,8 +171,8 @@ mod tests {
     fn options_go_anywhere() {
         let arguments = parse("--cpu a.txt --precision 8 b.csv --directed --runs 4").unwrap();
         assert_eq!((arguments.graph.as_str(), arguments.out.as_str()), ("a.txt", "b.csv"));
-        assert_eq!((arguments.precision, arguments.runs), (8, 4));
-        assert!(arguments.cpu && arguments.directed);
+        assert_eq!((arguments.options.precision, arguments.options.runs), (8, 4));
+        assert!(arguments.options.cpu && arguments.options.directed);
     }
 
     #[test]
