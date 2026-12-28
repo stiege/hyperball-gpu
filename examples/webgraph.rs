@@ -17,6 +17,7 @@ use std::time::Instant;
 
 /// Estimates of harmonic centrality, added up over runs.
 struct Estimates {
+    precision: u8,
     runs: usize,
     plain: Vec<f64>,
     corrected: Vec<f64>,
@@ -26,11 +27,14 @@ impl Estimates {
     fn add(&mut self, graph: &Graph, core: &Core, totals: &[Totals], strays: &[u32]) {
         self.runs += 1;
         let corrected = |node: usize| match core.reached[node] {
-            true => totals[node].corrected(graph.degree(node), (core.size + strays[node]) as usize),
-            false => totals[node].from_first(graph.degree(node)),
+            true => {
+                let sums = totals[node].corrected(graph.degree(node), (core.size + strays[node]) as usize);
+                sums.inverses - totals[node].bias(self.precision).inverses
+            }
+            false => totals[node].from_first(graph.degree(node)).inverses,
         };
         self.plain.par_iter_mut().zip(totals).for_each(|(sum, totals)| *sum += totals.plain().inverses);
-        self.corrected.par_iter_mut().enumerate().for_each(|(node, sum)| *sum += corrected(node).inverses);
+        self.corrected.par_iter_mut().enumerate().for_each(|(node, sum)| *sum += corrected(node));
     }
 
     fn write(&self, directory: &Path) -> std::io::Result<()> {
@@ -58,7 +62,8 @@ fn estimate(graph: &Graph, core: &Core, precision: u8, runs: u64, out: &Path) ->
     };
     let stray: Vec<bool> = core.reaches.iter().map(|reaches| !reaches).collect();
     let strays: Vec<u32> = run(1, Some(&stray)).iter().map(|totals| totals.last.round() as u32).collect();
-    let mut estimates = Estimates { runs: 0, plain: vec![0.0; graph.n_nodes()], corrected: vec![0.0; graph.n_nodes()] };
+    let mut estimates =
+        Estimates { precision, runs: 0, plain: vec![0.0; graph.n_nodes()], corrected: vec![0.0; graph.n_nodes()] };
     for seed in 1..=runs {
         estimates.add(graph, core, &run(seed, None), &strays);
         if seed.is_power_of_two() || seed == runs {

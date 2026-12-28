@@ -85,7 +85,7 @@ fn on_gpu(graph: &Graph, precision: u8, seeds: &[u64]) -> Result<Vec<Sums>, Stri
     use hyperball_gpu::cuda::{Gpu, Options};
     let estimate = || {
         let gpu = Gpu::new(graph)?;
-        centralities(graph, seeds, |seed, counted| {
+        centralities(graph, precision, seeds, |seed, counted| {
             let options = Options { precision, seed, max_steps: usize::MAX, skip_unchanged: true };
             Ok(gpu.run_counting(&options, counted)?.totals)
         })
@@ -107,7 +107,7 @@ fn on_cpu(graph: &Graph, precision: u8, seeds: &[u64]) -> Result<Vec<Sums>, Stri
     let run = |seed, counted: Option<&[bool]>| -> Result<Vec<Totals>, String> {
         Ok(hyperball_gpu::cpu::run_counting(graph, precision, seed, counted))
     };
-    centralities(graph, seeds, run)
+    centralities(graph, precision, seeds, run)
 }
 
 fn load(path: &str, directed: bool) -> Result<Graph, String> {

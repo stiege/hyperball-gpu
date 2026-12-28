@@ -76,7 +76,7 @@ while let Some(step) = run.step()? {
 }
 ```
 
-`totals` copies 48 bytes a node from the GPU, so leave it out of steps where you
+`totals` copies 64 bytes a node from the GPU, so leave it out of steps where you
 don't need it. The correction is only right once `step` has found nothing new.
 
 ## Limits

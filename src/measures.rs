@@ -24,6 +24,10 @@ pub struct Totals {
     pub square_distances: f64,
     /// (a'^2_t - a'^2_{t-1}) / t
     pub square_inverses: f64,
+    /// The same two for a'^3.
+    pub cube_distances: f64,
+    /// (a'^3_t - a'^3_{t-1}) / t
+    pub cube_inverses: f64,
 }
 
 impl Totals {
@@ -39,10 +43,13 @@ impl Totals {
             self.first = now;
         } else {
             let (t, new, new_squares) = (step as f64, now - before, now * now - before * before);
+            let new_cubes = now * now * now - before * before * before;
             self.distances += t * new;
             self.inverses += new / t;
             self.square_distances += t * new_squares;
             self.square_inverses += new_squares / t;
+            self.cube_distances += t * new_cubes;
+            self.cube_inverses += new_cubes / t;
         }
         self.last = now;
     }
@@ -81,6 +88,40 @@ impl Totals {
     }
 }
 
+/// The variance of a count from 2^precision registers, as a share of its square, for large sets
+/// (Flajolet et al., 2007, theorem 1).
+fn relative_variance(precision: u8) -> f64 {
+    let registers = (1u32 << precision) as f64;
+    let constant: f64 = match precision {
+        4 => 1.106,
+        5 => 1.070,
+        6 => 1.054,
+        7 => 1.046,
+        _ => 1.03896,
+    };
+    constant * constant / registers
+}
+
+impl Totals {
+    /// How much too high the corrected sums are on average.
+    ///
+    /// The correction measures its line in the squares of the counts, whose errors are related to
+    /// the one that it takes away. For a ball with a share x of all that a node reaches, that leaves
+    /// 2 s^2 x (1 - x) of its size, to second order. It's far below the error of a single run, but
+    /// averaging runs doesn't reduce it.
+    pub fn bias(&self, precision: u8) -> Sums {
+        if self.last <= 0.0 {
+            return Sums::default();
+        }
+        let of =
+            |squares: f64, cubes: f64| 2.0 * relative_variance(precision) * (squares - cubes / self.last) / self.last;
+        Sums {
+            distances: of(self.square_distances, self.cube_distances),
+            inverses: of(self.square_inverses, self.cube_inverses),
+        }
+    }
+}
+
 /// The corrected sums of every node of an undirected graph, from a run's totals.
 ///
 /// # Panics
@@ -112,9 +153,11 @@ fn corrected_directed(graph: &Graph, core: &Core, totals: &[Totals], strays: &[f
 /// The corrected sums of every node of any graph, averaged over a run for each seed.
 ///
 /// Averaging runs is as accurate as one run with that many times the registers, in the memory of
-/// one. `run` is given a seed and which nodes to count, or None for all, and returns the totals.
+/// one. `run` is given a seed and which nodes to count, or None for all, and returns the totals from
+/// counters with 2^`precision` registers. The correction's small bias is taken out too.
 pub fn centralities<E>(
     graph: &Graph,
+    precision: u8,
     seeds: &[u64],
     mut run: impl FnMut(u64, Option<&[bool]>) -> Result<Vec<Totals>, E>,
 ) -> Result<Vec<Sums>, E> {
@@ -132,9 +175,12 @@ pub fn centralities<E>(
             Some(core) => corrected_directed(graph, core, &totals, &strays),
             None => corrected(graph, &totals),
         };
-        for (mean, sums) in mean.iter_mut().zip(sums) {
-            mean.distances += sums.distances / seeds.len() as f64;
-            mean.inverses += sums.inverses / seeds.len() as f64;
+        for (node, (mean, sums)) in mean.iter_mut().zip(sums).enumerate() {
+            // Only where both ends were corrected
+            let corrected = graph.core.as_ref().is_none_or(|core| core.reached[node]);
+            let bias = if corrected { totals[node].bias(precision) } else { Sums::default() };
+            mean.distances += (sums.distances - bias.distances) / seeds.len() as f64;
+            mean.inverses += (sums.inverses - bias.inverses) / seeds.len() as f64;
         }
     }
     Ok(mean)

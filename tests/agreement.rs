@@ -67,7 +67,8 @@ fn the_gpu_gives_the_same_as_the_cpu() {
                         close(a.first, b.first)
                             && close(a.last, b.last)
                             && close(a.distances, b.distances)
-                            && close(a.square_inverses, b.square_inverses),
+                            && close(a.square_inverses, b.square_inverses)
+                            && close(a.cube_inverses, b.cube_inverses),
                         "{at} node {node}: {a:?} for {b:?}"
                     );
                 }
@@ -107,7 +108,7 @@ fn directed_corrections_are_close_and_averages_closer() {
     let exact = exact_inward(&graph);
     let error = |precision: u8, seeds: std::ops::Range<u64>| {
         let run = |seed, counted: Option<&[bool]>| Ok::<_, ()>(cpu::run_counting(&graph, precision, seed, counted));
-        mean_error(&graph, &centralities(&graph, &seeds.collect::<Vec<_>>(), run).unwrap(), &exact)
+        mean_error(&graph, &centralities(&graph, precision, &seeds.collect::<Vec<_>>(), run).unwrap(), &exact)
     };
     let plain: f64 = (1..9)
         .map(|seed| {

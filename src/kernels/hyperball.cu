@@ -20,7 +20,9 @@ struct Graph {
     u32 nodes;
 };
 
-struct Totals { double first, last, distances, inverses, square_distances, square_inverses; };
+struct Totals {
+    double first, last, distances, inverses, square_distances, square_inverses, cube_distances, cube_inverses;
+};
 
 struct Estimator {
     const double* raw_estimates;
@@ -61,7 +63,7 @@ extern "C" __global__ void start(u64* counters, u64* next, Totals* totals, u32 n
     u64 base = (u64)node * words;
     for (u32 i = 0; i < words; i++) counters[base + i] = next[base + i] = 0;
     if (counted && !counted[node]) {
-        Totals nothing = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        Totals nothing = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
         totals[node] = nothing;
         return;
     }
@@ -70,7 +72,7 @@ extern "C" __global__ void start(u64* counters, u64* next, Totals* totals, u32 n
     u64 rest = (hash >> precision) | (1ULL << (63 - precision));
     u64 rank = __ffsll(rest);
     counters[base + place / 8] = next[base + place / 8] = rank << (8 * (place % 8));
-    Totals empty = {1.0, 1.0, 0.0, 0.0, 0.0, 0.0};
+    Totals empty = {1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     totals[node] = empty;
 }
 
@@ -151,10 +153,13 @@ __device__ void add(Totals* totals, u32 step, double now) {
         totals->first = now;
     } else {
         double t = step, added = now - before, squares = now * now - before * before;
+        double cubes = now * now * now - before * before * before;
         totals->distances += t * added;
         totals->inverses += added / t;
         totals->square_distances += t * squares;
         totals->square_inverses += squares / t;
+        totals->cube_distances += t * cubes;
+        totals->cube_inverses += cubes / t;
     }
     totals->last = now;
 }
