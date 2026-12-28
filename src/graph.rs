@@ -95,6 +95,27 @@ impl Graph {
         Ok(Graph { ids, ..graph })
     }
 
+    /// A directed graph from a list of links sorted by the node they're from, numbered from 0 to
+    /// below `n`, as Common Crawl's are. It holds only the finished arrays in memory, so it can read
+    /// lists that `from_link_list` can't. The file may be gzipped.
+    pub fn from_sorted_links(path: &Path, n: usize) -> Result<Self> {
+        let mut text = open(path)?;
+        let (mut offsets, mut targets, mut line) = (vec![0u64; n + 1], Vec::new(), Vec::new());
+        let mut last = (0, None);
+        while let Some((from, to)) = next_pair(&mut text, &mut line)? {
+            if from < last.0 || from.max(to) as usize >= n {
+                return Err(Error::new(ErrorKind::InvalidData, format!("{from} {to} is out of order or range")));
+            }
+            if from != to && last != (from, Some(to)) {
+                targets.push(to);
+                offsets[from as usize + 1] += 1;
+            }
+            last = (from, Some(to));
+        }
+        add_up(&mut offsets);
+        Ok(Self::from_outward((0..n as u32).collect(), offsets, targets))
+    }
+
     /// Save it in a format that `load` reads much faster than an edge list.
     pub fn save(&self, path: &Path) -> Result<()> {
         let (signature, core) = match &self.core {
@@ -217,6 +238,19 @@ fn read_header(file: &mut File) -> Result<(bool, usize, usize)> {
 
 fn read_flags(file: &mut File, count: usize) -> Result<Vec<bool>> {
     Ok(read_numbers::<u8>(file, count)?.into_iter().map(|flag| flag != 0).collect())
+}
+
+/// The next pair in a text, or None at its end. `line` is somewhere to read into.
+fn next_pair(text: &mut dyn BufRead, line: &mut Vec<u8>) -> Result<Option<(u32, u32)>> {
+    loop {
+        line.clear();
+        if text.read_until(b'\n', line)? == 0 {
+            return Ok(None);
+        }
+        if let Some(pair) = parse(line) {
+            return Ok(Some(pair));
+        }
+    }
 }
 
 type Pairs = Vec<(u32, u32)>;
@@ -389,6 +423,15 @@ mod tests {
         assert_eq!(graph.ids, [7, 10, 30, 99, 100]);
         assert_eq!((graph.neighbors(0), graph.neighbors(3)), (&[2][..], &[][..]));
         // 30 -> 7, and nothing -> 99
+    }
+
+    #[test]
+    fn sorted_links_give_the_same_graph() {
+        let file = Temporary::new("sorted.txt", b"0\t1\n1\t2\n2\t0\n2\t4\n3\t0\n4\t4\n5\t4\n5\t4\n6\t7\n");
+        assert_eq!(Graph::from_sorted_links(&file.0, 8).unwrap(), links());
+        assert!(Graph::from_sorted_links(&file.0, 7).is_err(), "7 is out of range");
+        let unsorted = Temporary::new("unsorted.txt", b"1\t2\n0\t1\n");
+        assert!(Graph::from_sorted_links(&unsorted.0, 3).is_err());
     }
 
     #[test]

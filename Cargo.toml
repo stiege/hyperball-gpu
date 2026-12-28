@@ -35,6 +35,10 @@ name = "accuracy"
 required-features = ["cuda"]
 
 [[example]]
+name = "webgraph"
+required-features = ["cuda"]
+
+[[example]]
 name = "history"
 test = true
 
