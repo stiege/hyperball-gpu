@@ -23,6 +23,16 @@ fn path(n: u32) -> Graph {
     Graph::from_edges(n as usize, &(1..n).map(|i| (i - 1, i)).collect::<Vec<_>>())
 }
 
+/// Whether every total is the same, but for rounding.
+#[cfg(feature = "cuda")]
+fn agree(a: &Totals, b: &Totals) -> bool {
+    let all = |t: &Totals| {
+        let sums = [t.distances, t.inverses, t.square_distances, t.square_inverses, t.cube_distances, t.cube_inverses];
+        [t.first, t.last].into_iter().chain(sums)
+    };
+    all(a).zip(all(b)).all(|(a, b)| (a - b).abs() <= 1e-9 * b.abs().max(1.0))
+}
+
 /// Two hubs that share some of their neighbours, with a path hanging off, and some lone nodes.
 #[cfg(feature = "cuda")]
 fn hubs() -> Graph {
@@ -62,15 +72,7 @@ fn the_gpu_gives_the_same_as_the_cpu() {
                 let at = format!("{name} p={precision} skipping={skip_unchanged}");
                 assert_eq!(found.steps.len(), steps, "{at}");
                 for (node, (a, b)) in found.totals.iter().zip(&expected).enumerate() {
-                    let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs().max(1.0);
-                    assert!(
-                        close(a.first, b.first)
-                            && close(a.last, b.last)
-                            && close(a.distances, b.distances)
-                            && close(a.square_inverses, b.square_inverses)
-                            && close(a.cube_inverses, b.cube_inverses),
-                        "{at} node {node}: {a:?} for {b:?}"
-                    );
+                    assert!(agree(a, b), "{at} node {node}: {a:?} for {b:?}");
                 }
             }
         }
@@ -135,9 +137,7 @@ fn the_gpu_gives_the_same_as_the_cpu_on_directed_graphs() {
             let expected = cpu::run_counting(&graph, precision, 3, counted);
             let found = gpu.run_counting(&options, counted).unwrap().totals;
             for (node, (a, b)) in found.iter().zip(&expected).enumerate() {
-                let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs().max(1.0);
-                let same = close(a.first, b.first) && close(a.last, b.last) && close(a.inverses, b.inverses);
-                assert!(same, "p={precision} some={} node {node}: {a:?} for {b:?}", counted.is_some());
+                assert!(agree(a, b), "p={precision} some={} node {node}: {a:?} for {b:?}", counted.is_some());
             }
         }
     }
