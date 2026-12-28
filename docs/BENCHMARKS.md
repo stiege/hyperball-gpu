@@ -52,6 +52,24 @@ reach it.
 `scripts/directed.sh` makes these, from graphs saved with
 `convert data/raw/NAME.txt.gz data/graphs/NAME-directed.graph directed`.
 
+### Common Crawl
+
+[Common Crawl](https://commoncrawl.org/web-graphs) publishes harmonic centralities for its
+graphs of the web, computed with WebGraph's HyperBall. The one for October to December
+2026 has 126 million domains and 1.5 billion links. We averaged 256 runs at precision 6
+on one NVIDIA L40S. That took 51 minutes and 32 GB of its memory. Errors are against exact
+searches for 195 domains:
+
+| | Mean error, % | Worst, % |
+| --- | ---: | ---: |
+| Published | 2.15 | 2.45 |
+| HyperBall, 256 runs | 0.87 | 1.01 |
+| Corrected, 256 runs | **0.053** | **0.22** |
+
+The published error is nearly the same for every domain, so the order hardly differs.
+Ours used four times as many registers in all. `examples/webgraph.rs` makes these, and
+`results/commoncrawl-sample.csv` has the scores compared.
+
 ## Against counting from history
 
 The average relative error in harmonic centrality, in %, for 100 nodes at
