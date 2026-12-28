@@ -1,5 +1,5 @@
 //! HyperBall (Boldi and Vigna, 2013) on the GPU: closeness and harmonic centrality of every
-//! node of an undirected graph, estimated in as many passes over it as its diameter.
+//! node of a graph, estimated in as many passes over it as its diameter.
 //!
 //! Every node keeps a HyperLogLog counter of the nodes within t steps. Joining the neighbours'
 //! counters gives the count for t + 1.
@@ -14,6 +14,8 @@
 //! assert!((centralities[0].distances - 6.0).abs() < 0.1); // 1 + 2 + 3
 //! assert!((centralities[1].inverses - 2.5).abs() < 0.1); // 1 + 1 + 1/2
 //! ```
+//!
+//! For directed graphs, and to average several runs, see [`measures::centralities`].
 //!
 //! With the `cuda` feature, `cuda::Gpu` gives the same totals, much faster.
 

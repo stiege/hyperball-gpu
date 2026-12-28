@@ -14,8 +14,8 @@ implementation, on the same laptop. [Details](docs/BENCHMARKS.md).*
 - **Fast.** Orkut, with 3 million people and 117 million friendships, takes 3.7
   seconds on a laptop's GPU.
 - **Accurate.** HyperBall's error is mostly one error, shared by every node.
-  In an undirected graph it can be worked out and taken away:
-  [how the correction works](docs/METHOD.md).
+  It can be worked out and taken away, in undirected graphs and in directed ones like
+  the web: [how the correction works](docs/METHOD.md).
 - **Checked.** The GPU gives the same answers as a simple CPU version, and both
   are tested against exact searches.
 
@@ -50,6 +50,17 @@ directions ignored. The output has a line for each node:
 bytes a node, twice over, so a 16 GB card holds about 7 million nodes at the
 default of 10, and 100 million at 6, less what the graph needs.
 
+`--runs N` averages N runs, which is about as accurate as one with N times the bytes, in
+the memory of one.
+
+`--directed` takes each line as a link from the first node to the second. Distances are
+then measured along links *to* each node, from those that can reach it, which is what
+makes a web page important. There's no `mean_distance`, since how many nodes reach each
+one isn't known exactly.
+
+These two aren't in version 0.1.0 on crates.io. Until the next release, install with
+`cargo install --git https://github.com/stiege/hyperball-gpu`.
+
 Without an NVIDIA GPU, build with `--no-default-features` and run with `--cpu`.
 It gives the same answers, slowly: it's there to check the GPU, and for small
 graphs. [WebGraph](https://github.com/vigna/webgraph-rs) is much faster on a CPU.
@@ -76,15 +87,18 @@ while let Some(step) = run.step()? {
 }
 ```
 
+For a directed graph, or to average runs, use `Graph::from_links` and
+[`measures::centralities`](https://github.com/stiege/hyperball-gpu/blob/main/src/measures.rs).
+
 `totals` copies 64 bytes a node from the GPU, so leave it out of steps where you
 don't need it. The correction is only right once `step` has found nothing new.
 
 ## Limits
 
 - The graph and the counters have to fit in the GPU's memory.
-- Graphs are undirected. The correction needs the size of the set that each node
-  can reach, which is easy to find only then.
-- It has been run on one GPU, an RTX 3080 Ti Laptop.
+- In a directed graph, only nodes that can be reached from its core get the full
+  correction. In web graphs that's most of them.
+- It has been run on two GPUs, an RTX 3080 Ti Laptop and an L40S.
 
 ## Development
 

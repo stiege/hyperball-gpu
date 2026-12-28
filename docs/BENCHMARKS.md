@@ -31,6 +31,27 @@ for roadNet-CA. *Scaled* multiplies every count by what makes the last one right
 | roadNet-CA | 8 | 3.91 | 2.69 | **1.62** |
 | roadNet-CA | 10 | 1.78 | 1.12 | **0.70** |
 
+## Directed graphs
+
+The same for three web graphs with their links kept one-way, for 500 random nodes of
+those that the core reaches, over 100 hashes. Distances are to each node, from those that
+reach it.
+
+| Graph | Precision | HyperBall | Scaled | Corrected |
+| --- | ---: | ---: | ---: | ---: |
+| web-Google | 6 | 8.33 | 1.40 | **1.11** |
+| web-Google | 8 | 4.39 | 0.79 | **0.59** |
+| web-Google | 10 | 2.05 | 0.42 | **0.33** |
+| web-Stanford | 6 | 9.82 | 2.49 | **1.91** |
+| web-Stanford | 8 | 5.13 | 1.24 | **0.96** |
+| web-Stanford | 10 | 2.07 | 0.54 | **0.46** |
+| web-NotreDame | 6 | 9.90 | 1.92 | **1.60** |
+| web-NotreDame | 8 | 4.20 | 0.99 | **0.82** |
+| web-NotreDame | 10 | 2.25 | 0.48 | **0.36** |
+
+`scripts/directed.sh` makes these, from graphs saved with
+`convert data/raw/NAME.txt.gz data/graphs/NAME-directed.graph directed`.
+
 ## Against counting from history
 
 The average relative error in harmonic centrality, in %, for 100 nodes at

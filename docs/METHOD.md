@@ -62,6 +62,35 @@ large, so its centralities gain the most. The average error in harmonic
 centrality falls by 5 to 11 times on web, citation and social graphs, and by 2 to
 2.5 on a road network ([numbers](BENCHMARKS.md)).
 
+## Directed graphs
+
+On the web, what matters is who links to a page, so its centrality is about the
+distances *to* it from the pages that can reach it. The first step is still known: how
+many pages link to it. The last isn't, because each page may be reached from a
+different set.
+
+But most of it is. Take a page *h* in the web's core, the largest part where every page
+can reach every other. Whatever *h* reaches is also reached by everything that reaches
+*h*. So one search from *h* against the links gives most of the last count, for every
+page that *h* reaches. What's missing is the *strays*, which reach a page but not *h*. A
+second run of HyperBall counts only those, and as there are few, the error in counting
+them is small.
+
+On three web graphs the average error in harmonic centrality falls by 4.5 to 7.5 times
+([numbers](BENCHMARKS.md#directed-graphs)).
+
+## Averaging runs, and a bias
+
+Averaging several runs with small counters is about as good as one run with big ones,
+and takes less memory. It does show up a small bias, though. The correction reads the
+walk's clock from the counts, whose errors are related to the one it's removing. For a
+ball that holds a share *x* of all that a node reaches, that leaves 2*s*²*x*(1 − *x*) of its
+size on average, where *s* is the relative error of a count.
+
+It's far less than the error of a single run, but averaging doesn't shrink it, so
+`measures::centralities` subtracts it. On web-Google, 1,024 runs with 64 registers were
+0.131% too high on average without that, and 0.002% with it.
+
 ## Counting from history
 
 [Cohen (2015)](https://arxiv.org/abs/1306.3284) found another way to improve
