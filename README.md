@@ -58,9 +58,6 @@ then measured along links *to* each node, from those that can reach it, which is
 makes a web page important. There's no `mean_distance`, since how many nodes reach each
 one isn't known exactly.
 
-These two aren't in version 0.1.0 on crates.io. Until the next release, install with
-`cargo install --git https://github.com/stiege/hyperball-gpu`.
-
 Without an NVIDIA GPU, build with `--no-default-features` and run with `--cpu`.
 It gives the same answers, slowly: it's there to check the GPU, and for small
 graphs. [WebGraph](https://github.com/vigna/webgraph-rs) is much faster on a CPU.
@@ -120,7 +117,11 @@ GitHub runs the second. It has no GPUs, so run the first before changing
 | `baseline/` | WebGraph's HyperBall, timed on the same graphs |
 | `proofs/` | A proof in Lean of [why the correction works](docs/METHOD.md#why-a-random-walk). Check it with `lake env lean` in a project with Mathlib 4.37.1 |
 
-A paper on the method is in preparation.
+## Paper
+
+The method for undirected graphs is described in
+[HyperBall on the GPU, with Most of Its Error Removed](https://arxiv.org/abs/2612.43103)
+(Hodge, 2026), arXiv:2612.43103.
 
 ## Licence
 
